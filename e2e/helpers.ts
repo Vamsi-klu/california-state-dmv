@@ -13,17 +13,10 @@ export const answerQuestion = async (page: Page, ok: boolean) => {
   switch (q.kind) {
     case 'mc': { const c = choicesFor(q).find((x) => x.ok === ok)!; await card.getByRole('button', { name: c.text, exact: true }).click(); break }
     case 'verdict': await card.getByRole('button', { name: q.legal === ok ? 'Legal' : 'Not legal', exact: true }).click(); break
-    case 'dial': {
-      const target = ok ? q.answer : q.alts[0]
-      const slider = card.getByRole('slider')
-      await slider.fill(String(target))
-      await card.getByRole('button', { name: /^Lock in/ }).click(); break
-    }
-    case 'order': {
-      const steps = ok ? q.steps : [...q.steps].reverse()
-      for (const s of steps) await card.getByRole('button', { name: s }).click()
+    case 'dial': await card.getByRole('slider').fill(String(ok ? q.answer : q.alts[0])); await card.getByRole('button', { name: /^Lock in/ }).click(); break
+    case 'order':
+      for (const s of ok ? q.steps : [...q.steps].reverse()) await card.getByRole('button', { name: s }).click()
       await card.getByRole('button', { name: 'Check my order' }).click(); break
-    }
     case 'tap': {
       const ids = await card.locator('[data-target]').evaluateAll((els) => els.map((e) => e.getAttribute('data-target')!))
       await card.locator(`[data-target="${ok ? q.answer : ids.find((i) => i !== q.answer)}"]`).click(); break
@@ -34,25 +27,27 @@ export const answerQuestion = async (page: Page, ok: boolean) => {
       await card.getByRole('button', { name: /^Park with wheels/ }).click(); break
     }
   }
-  const box = page.locator('.feedback')
-  await expect(box).toHaveClass(ok ? /ok/ : /miss/)
+  await expect(page.locator('.feedback')).toHaveClass(ok ? /ok/ : /miss/)
   return q
 }
 
-/** Plays from the current question to the end of the day. `right` decides each answer. */
-export const playDay = async (page: Page, right: (i: number) => boolean) => {
+/** Reads the four study cards on screen. */
+export const readCards = async (page: Page, n = 4) => {
+  for (let i = 1; i < n; i++) {
+    const title = await page.locator('.teach h1').textContent()
+    await page.getByRole('button', { name: 'Next rule' }).click()
+    await expect(page.locator('.teach h1')).not.toHaveText(title!)
+  }
+  await page.getByRole('button', { name: 'Test me on these' }).click()
+}
+export const answerFour = async (page: Page, right: (i: number) => boolean) => {
   const missed: string[] = []
-  for (let i = 0; i < 16; i++) {
+  for (let i = 0; i < 4; i++) {
     const q = await answerQuestion(page, right(i))
     if (!right(i)) missed.push(q.concept)
     await page.locator('.feedback .go').click()
-    if (i < 15) {
-      const rest = page.getByRole('button', { name: 'Keep driving' })
-      await expect(rest.or(page.locator(`[data-q]:not([data-q="${q.id}"])`)).first()).toBeVisible()
-      if (await rest.isVisible()) await rest.click()
-    }
+    await expect(page.locator(`[data-q="${q.id}"]`)).toHaveCount(0)
   }
-  await expect(page.getByRole('heading', { level: 1, name: /^Day \d done$/ })).toBeVisible()
   return missed
 }
 export const at = (iso: string) => new Date(`${iso}T18:00:00-08:00`)

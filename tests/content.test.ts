@@ -20,6 +20,20 @@ describe('question bank', () => {
       expect(r.hook.length, r.id).toBeGreaterThan(5)
     }
   })
+  it('gives every rule two exam-level questions with a note on the tempting mistake', () => {
+    for (const r of RULES) {
+      const hard = r.questions.filter((q) => q.hard)
+      expect(hard, r.id).toHaveLength(2)
+      for (const q of hard) expect(q.why?.length ?? 0, q.id).toBeGreaterThan(20)
+    }
+  })
+  it('does not give exam answers away by length', () => {
+    const hard = QUESTIONS.filter((q) => q.hard && q.kind === 'mc')
+    const longest = hard.filter((q) => q.kind === 'mc' && q.a[0].length > Math.max(q.a[1].length, q.a[2].length)).length
+    const shortest = hard.filter((q) => q.kind === 'mc' && q.a[0].length < Math.min(q.a[1].length, q.a[2].length)).length
+    expect(longest / hard.length).toBeLessThan(0.5)
+    expect(shortest / hard.length).toBeLessThan(0.5)
+  })
   it('has three distinct choices and exactly one right answer', () => {
     for (const q of QUESTIONS.filter(fitsExam)) {
       const c = choicesFor(q)

@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { RULES, TOPIC_NAME } from '../data'
-import { DAYS, addDays, currentDay, dayStatus, daysBetween, lessonQueue, openingLesson, passed, readiness, solidCount, streak, tripDone } from '../lib/engine'
+import { RULES } from '../data'
+import { DAYS, addDays, currentDay, dayStatus, daysBetween, lessonQueue, openingLesson, passed, pieces, planFor, readiness, solidCount, streak, tripDone } from '../lib/engine'
 import type { DayNo, State } from '../lib/engine'
 import type { Route } from '../lib/hooks'
 import { reminderFile } from '../lib/reminders'
@@ -11,7 +11,6 @@ import { Settings } from './Settings'
 
 interface Props { state: State; today: string; patch: (p: Partial<State>) => void; drive: () => void; go: (r: Route) => void; replace: (s: State) => void; reset: () => void }
 
-const dayTitle = (d: DayNo) => { const t = DAYS[d - 1].topic; return t === 'exam' ? 'The full practice exam' : TOPIC_NAME[t] }
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 
 export const Home = (p: Props) => {
@@ -21,19 +20,20 @@ export const Home = (p: Props) => {
   const over = tripDone(s)
   const status = dayStatus(s, day, today)
   const fixes = openingLesson(s, today).length
+  const waiting = lessonQueue(s, today, true).length
   const ses = s.session
-  const midDay = ses?.kind === 'day'
+  const midDay = !!ses?.day
   const midExam = ses?.kind === 'exam'
   const run = streak(s.activeDates, today)
   const started = Object.keys(s.concepts).length > 0
   const doneToday = !over && status === 'tomorrow'
   const show: DayNo = doneToday ? ((day - 1) as DayNo) : day
 
-  const headline = over ? 'You drove the whole route' : doneToday ? `Day ${day - 1} is done` : dayTitle(day)
+  const headline = over ? 'You drove the whole route' : doneToday ? `Day ${day - 1} is done` : planFor(day).title
   const sub = over ? 'Keep the engine warm until test day'
-    : doneToday ? `Tomorrow: ${dayTitle(day)}`
-      : midDay ? `Question ${ses.idx + 1} of ${ses.items.length}, right where you left it`
-        : day === 7 ? '36 questions, 29 to pass' : `${DAYS[day - 1].place}, 16 questions`
+    : doneToday ? `Tomorrow: ${planFor(day).title}`
+      : midDay ? (ses.kind === 'study' ? `${plural(ses.items.length - Object.keys(ses.answers).length, 'rule')} left today` : `Question ${ses.idx + 1} of ${ses.items.length}, right where you left it`)
+        : planFor(day).kind === 'test' ? `${DAYS[day - 1].place}, 36 questions, 29 to pass` : `${DAYS[day - 1].place}, 32 rules to learn`
 
   return (
     <>
@@ -58,22 +58,21 @@ export const Home = (p: Props) => {
         </section>
 
         <section className="console" aria-label="Start driving">
-          <Start {...p} day={day} over={over} doneToday={doneToday} fixes={fixes} midDay={midDay} midExam={midExam} started={started} run={run} />
+          <Start {...p} day={day} over={over} doneToday={doneToday} fixes={fixes} waiting={waiting} midDay={midDay} midExam={midExam} started={started} run={run} />
         </section>
 
         <section className="route-section">
-          <h2>Seven days, seven postcards</h2>
-          <p>Each question you answer uncovers a piece of that day's postcard, whether you got it right or not.</p>
+          <h2>Three days to learn, four days of tests</h2>
+          <p>After each test you get coached on every question you missed. Everything you learn or answer uncovers a piece of that day's postcard.</p>
           <ol className="route" ref={(el) => { const c = el?.querySelector<HTMLElement>('.here'); if (el && c && !el.dataset.set) { el.dataset.set = '1'; el.scrollLeft = c.offsetLeft - 24 } }}>
             {DAYS.map((d) => {
               const r = s.days[d.day]
-              const mid = midDay && ses.day === d.day
-              const total = d.day === 7 ? 36 : 16
+              const p = pieces(s, d.day)
               return (
                 <li key={d.day} className={r ? 'done' : d.day === day ? 'here' : 'ahead'}>
-                  <HiddenPostcard day={d.day} shown={r ? total : mid ? Object.keys(ses.answers).length : 0} of={total} name={d.place} />
+                  <HiddenPostcard day={d.day} shown={p.shown} of={p.of} name={d.place} />
                   <i className="milestone" aria-hidden="true">{d.day === day && !over && <SideCar />}</i>
-                  <h3>{dayTitle(d.day)}</h3>
+                  <h3>{d.title}</h3>
                   <p>{r ? `${r.right} of ${r.total} right` : d.day === day ? (status === 'open' ? 'Today' : 'Opens tomorrow') : `Day ${d.day}`}</p>
                 </li>
               )
@@ -88,9 +87,9 @@ export const Home = (p: Props) => {
         <section className="more">
           <h2>When you want extra practice</h2>
           <div>
-            <a href="#/notebook"><h3>Mistakes notebook</h3><p>{plural(lessonQueue(s, today, true).length, 'rule')} to fix, and everything you know so far.</p></a>
+            <a href="#/notebook"><h3>Mistakes notebook</h3><p>{plural(waiting, 'rule')} to fix, and everything you know so far.</p></a>
             <a href="#/numbers"><h3>Numbers to know</h3><p>32 flip cards for speeds, distances and deadlines.</p></a>
-            <a href="#/exam"><h3>Practice exam</h3><p>36 questions with no hints, scored like the real test.</p></a>
+            <a href="#/exam"><h3>Practice exam</h3><p>36 exam-level questions, weighted toward your weak rules.</p></a>
           </div>
         </section>
       </main>
@@ -103,32 +102,41 @@ export const Home = (p: Props) => {
   )
 }
 
-const LEGS = [[4, '4 questions', 'about 2 min'], [8, '8 questions', 'about 4 min'], [16, 'All 16', 'about 8 min']] as const
+const LEGS = [[4, '4 rules', 'about 3 min'], [8, '8 rules', 'about 6 min'], [32, 'All of it', 'about 20 min']] as const
 
-const Start = ({ state: s, patch, drive, go, day, over, doneToday, fixes, midDay, midExam, started, run }: Props & {
-  day: DayNo; over: boolean; doneToday: boolean; fixes: number; midDay: boolean; midExam: boolean; started: boolean; run: number
+const Start = ({ state: s, patch, drive, go, day, over, doneToday, fixes, waiting, midDay, midExam, started, run }: Props & {
+  day: DayNo; over: boolean; doneToday: boolean; fixes: number; waiting: number; midDay: boolean; midExam: boolean; started: boolean; run: number
 }) => {
-  if (midExam && !midDay) return (
+  const test = planFor(day).kind === 'test'
+  if (midExam) return (
     <div className="start"><p className="pep">You have a practice exam in progress.</p>
       <div className="actions"><button type="button" className="go big" onClick={() => go('quiz')}>Continue the exam</button><button type="button" className="quiet" onClick={() => patch({ session: undefined })}>Drop it</button></div></div>
   )
-  if (over) return (
-    <div className="start"><p className="pep">One practice exam a day keeps it fresh. Aim for 33 or more, twice in a row.</p>
-      <div className="actions"><button type="button" className="go big" onClick={() => go('exam')}>Take a practice exam</button></div></div>
-  )
-  if (doneToday) return (
-    <div className="start"><p className="pep">That was today's drive. Come back tomorrow, or keep the momentum.</p>
-      <div className="actions"><button type="button" className="go big" onClick={() => go('numbers')}>Flip a few number cards</button><button type="button" className="quiet" onClick={() => patch({ driveAhead: true })}>Open day {day} now</button></div></div>
-  )
-  const label = midDay ? 'Keep driving' : fixes ? `Fix ${plural(fixes, 'mistake')}, then drive` : `Start day ${day}`
+  if (over || doneToday) {
+    const coach = waiting > 0
+    return (
+      <div className="start">
+        <p className="pep">{coach ? 'Go over what you missed while it is fresh.' : over ? 'One practice exam a day keeps it fresh. Aim for 33 or more, twice in a row.' : 'That was today\'s drive. Come back tomorrow, or keep the momentum.'}</p>
+        <div className="actions">
+          {coach ? <button type="button" className="go big" onClick={() => go('fix')}>Coach me on {plural(waiting, 'mistake')}</button>
+            : over ? <button type="button" className="go big" onClick={() => go('exam')}>Take a practice exam</button>
+              : <button type="button" className="go big" onClick={() => go('numbers')}>Flip a few number cards</button>}
+          {!over && <button type="button" className="quiet" onClick={() => patch({ driveAhead: true })}>Open day {day} now</button>}
+        </div>
+      </div>
+    )
+  }
+  const what = test ? planFor(day).title.toLowerCase() : `day ${day}`
+  const label = midDay ? 'Keep driving' : fixes ? `Coach me on ${plural(fixes, 'mistake')}` : `Start ${what}`
   const pep = midDay ? 'You already started. This is the easy part.'
-    : fixes ? 'Short lessons first, built from what you missed. Then today\'s quiz.'
-      : !started ? 'Not in the mood? Do four questions. You can stop after that.'
-        : run > 1 ? `${run} days in a row. Four questions keep it going.` : 'Four questions still count as a day.'
+    : fixes ? `Coaching first, built from what you missed. Then ${what}.`
+      : test ? 'Exam-level questions with no hints, about 15 minutes. You can stop and your place is saved.'
+        : !started ? 'Not in the mood? Do four rules. You can stop after that.'
+          : run > 1 ? `${run} days in a row. Four rules keep it going.` : 'Four rules still count as a day.'
   return (
     <div className="start">
       <p className="pep">{pep}</p>
-      {day !== 7 && (
+      {!test && (
         <div>
           <p id="leg-label">How much do you have in you right now?</p>
           <div className="legs" role="radiogroup" aria-labelledby="leg-label">
@@ -143,8 +151,8 @@ const Start = ({ state: s, patch, drive, go, day, over, doneToday, fixes, midDay
 
 const READY: Record<ReturnType<typeof readiness>, string> = {
   start: 'The needle moves as you get rules right.',
-  building: 'Good progress. Keep going until you pass a practice exam.',
-  close: 'Close. Two exams at 33 or better means you are ready.',
+  building: 'Good progress. Keep going until you pass a practice test.',
+  close: 'Close. Two tests in a row at 33 or better means you are ready.',
   ready: 'You are ready. Go and book it.',
 }
 
@@ -162,9 +170,9 @@ const Dash = ({ state: s, today, run, openSettings }: { state: State; today: str
       </div>
       <dl>
         <div><dt>Days in a row</dt><dd>{run}</dd></div>
-        <div><dt>Best practice exam</dt><dd>{best ? `${Math.round(best * 100)}%` : 'None yet'}</dd></div>
+        <div><dt>Best test score</dt><dd>{best ? `${Math.round(best * 100)}%` : 'None yet'}</dd></div>
         <div><dt>Test day</dt><dd>{left === undefined ? <button type="button" className="quiet" onClick={openSettings}>Set the date</button> : left > 0 ? `${plural(left, 'day')} away` : left === 0 ? 'Today. You have got this.' : 'How did it go?'}</dd></div>
-        {left !== undefined && left >= 0 && left < quizzes && !s.driveAhead && <div className="warn"><dt>Tight schedule</dt><dd>{plural(quizzes, 'quiz', 'quizzes')} left. Turn on "Drive ahead" in settings to do more than one a day.</dd></div>}
+        {left !== undefined && left >= 0 && left < quizzes && !s.driveAhead && <div className="warn"><dt>Tight schedule</dt><dd>{plural(quizzes, 'day')} of the plan left. Turn on "Drive ahead" in settings to do more than one a day.</dd></div>}
         {s.exams.length > 0 && !s.exams.some(passed) && <div><dt>Pass mark</dt><dd>80%</dd></div>}
       </dl>
     </section>

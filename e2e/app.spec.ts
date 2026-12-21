@@ -1,32 +1,67 @@
 import { expect, test } from '@playwright/test'
-import { EXAM_LEN, choicesFor, freshState, record, startSession } from '../src/lib/engine'
-import type { DayNo, State } from '../src/lib/engine'
-import { QUESTION, QUESTIONS, RULES } from '../src/data'
-import { answerQuestion, at, currentQuestion, playDay } from './helpers'
 import type { Page } from '@playwright/test'
+import { QUESTION, QUESTIONS, RULES } from '../src/data'
+import { EXAM_LEN, answerText, choicesFor, freshState, record, rulesForDay } from '../src/lib/engine'
+import type { DayNo, Session, State } from '../src/lib/engine'
+import { answerFour, answerQuestion, at, readCards } from './helpers'
 import { drive, driveExam, plan } from './sweep'
 
-const seed = async (page: Page, s: State) => page.addInitScript((v) => { if (!localStorage.getItem('dmv-road-trip')) localStorage.setItem('dmv-road-trip', v) }, JSON.stringify(s))
+const seed = async (page: Page, s: object) => page.addInitScript((v) => { if (!localStorage.getItem('dmv-road-trip')) localStorage.setItem('dmv-road-trip', v) }, JSON.stringify(s))
 const problems = (page: Page) => { const l: string[] = []; page.on('pageerror', (e) => l.push(e.message)); page.on('console', (m) => { if (m.type() === 'error') l.push(m.text()) }); return l }
+const saved = (page: Page): Promise<State> => page.evaluate(() => JSON.parse(localStorage.getItem('dmv-road-trip')!))
+const studied = (upTo: number, on = '2026-12-22'): State => {
+  let s = freshState()
+  for (let d = 1; d <= upTo; d++) {
+    for (const id of rulesForDay(d as DayNo)) { s = record(s, `${id}-1`, true, on, 'quiz'); s.concepts[id].studied = true }
+    s.days[d as DayNo] = { on, right: 32, total: 32, missed: [] }
+  }
+  return s
+}
+const studySession = (ids: string[]): Session => ({ kind: 'study', day: 1, items: ids, rules: ids.map((q) => QUESTION.get(q)!.concept), learned: ids.length, answers: {}, given: {}, idx: 0, leg: 9999 })
 
-test('day 1, then tomorrow teaches the mistakes and opens day 2', async ({ page }) => {
+test('study: read four rules, get tested on those four, rest, stop and come back', async ({ page }) => {
   const errors = problems(page)
-  await page.clock.install({ time: at('2026-12-22') })
   await page.goto('/')
-  await expect(page.getByRole('heading', { level: 1, name: 'Signs and signals' })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: 'Signs, signals and lanes' })).toBeVisible()
   await page.getByRole('button', { name: 'Start day 1' }).click()
-  const missed = await playDay(page, (i) => i % 5 !== 0)
-  expect(missed).toHaveLength(4)
-  await expect(page.getByText(/12 of 16\. The 4 you missed will open your next lesson/)).toBeVisible()
-  await page.getByRole('button', { name: 'Back to the route' }).click()
+  await readCards(page)
+  const first = await saved(page)
+  await answerFour(page, (i) => i !== 1)
+  await expect(page.getByRole('heading', { name: '4 down, 28 to go' })).toBeVisible()
+  const four = first.session!.rules!.slice(0, 4)
+  expect(Object.keys((await saved(page)).session!.answers).map((q) => QUESTION.get(q)!.concept).sort()).toEqual([...four].sort())
+  await page.getByRole('button', { name: 'Save and stop here' }).click()
+  await page.reload()
+  await expect(page.getByText('28 rules left today')).toBeVisible()
+  await page.getByRole('button', { name: 'Keep driving' }).click()
+  await expect(page.getByRole('button', { name: 'Next rule' })).toBeVisible()
+  await page.getByRole('button', { name: 'Next rule' }).click()
+  await page.reload()
+  expect((await saved(page)).session!.learned).toBe(6 - 1)
+  expect(errors).toEqual([])
+})
+
+test('the last block of a study day finishes it, and tomorrow opens with coaching', async ({ page }) => {
+  await page.clock.install({ time: at('2026-12-22') })
+  const s = freshState()
+  const ids = rulesForDay(1)
+  for (const id of ids.slice(0, 28)) s.concepts[id] = { seen: 1, right: 1, wrong: 0, lastRight: true, needsLesson: false, studied: true }
+  await seed(page, s)
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Start day 1' }).click()
+  await readCards(page)
+  const missed = await answerFour(page, (i) => i > 1)
+  await expect(page.getByRole('heading', { level: 1, name: 'Day 1 done' })).toBeVisible()
+  await page.getByRole('button', { name: 'Later' }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'Day 1 is done' })).toBeVisible()
-  await expect(page.getByRole('button', { name: /^Start day/ })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Coach me on 2 mistakes' })).toBeVisible()
 
   await page.clock.setFixedTime(at('2026-12-23'))
   await page.reload()
-  await page.getByRole('button', { name: 'Fix 4 mistakes, then drive' }).click()
+  await page.getByRole('button', { name: 'Coach me on 2 mistakes' }).click()
   const taught: string[] = []
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < 2; i++) {
+    await expect(page.locator('.miss-review .correct')).toBeVisible()
     await page.getByRole('button', { name: 'Got it, test me' }).click()
     taught.push((await answerQuestion(page, true)).concept)
     await page.locator('.feedback .go').click()
@@ -34,31 +69,72 @@ test('day 1, then tomorrow teaches the mistakes and opens day 2', async ({ page 
   expect(taught.sort()).toEqual([...missed].sort())
   await expect(page.getByRole('heading', { name: 'All fixed' })).toBeVisible()
   await page.getByRole('button', { name: 'Start day 2' }).click()
-  expect((await currentQuestion(page)).concept).toMatch(/^l-/)
+  await expect(page.getByRole('button', { name: 'Next rule' })).toBeVisible()
+})
+
+/** Real clicks for the first three questions, then the same presses from inside the page. */
+const takeTest = async (page: Page, wrong: number) => {
+  const items = (await saved(page)).session!.items
+  expect(items).toHaveLength(EXAM_LEN)
+  const picks = items.map((id, i) => ({ id, text: choicesFor(QUESTION.get(id)!).find((c) => c.ok === i >= wrong)!.text }))
+  for (let i = 0; i < 3; i++) {
+    await expect(page.getByText(`Question ${i + 1} of ${EXAM_LEN}`)).toBeVisible()
+    await page.getByRole('radio', { name: picks[i].text, exact: true }).check()
+    await page.locator('form .go').click()
+  }
+  await page.evaluate(driveExam, picks.slice(3))
+  return picks.slice(0, wrong)
+}
+
+test('test day: 28 of 36 is not a pass, and coaching covers every mistake with what you picked', async ({ page }) => {
+  const errors = problems(page)
+  await page.clock.install({ time: at('2026-12-25') })
+  await seed(page, studied(3, '2026-12-24'))
+  await page.goto('/')
+  await expect(page.getByRole('heading', { level: 1, name: 'Practice test 1' })).toBeVisible()
+  await page.getByRole('button', { name: 'Start practice test 1' }).click()
+  const items = (await saved(page)).session!.items
+  expect(items.every((q) => QUESTION.get(q)!.hard)).toBe(true)
+  const wrong = await takeTest(page, 8)
+  await expect(page.getByRole('heading', { level: 1, name: 'Not a pass yet' })).toBeVisible()
+  await expect(page.getByText(/^28 of 36/)).toBeVisible()
+  await expect(page.locator('.topics li')).toHaveCount(6)
+  await page.getByRole('button', { name: 'Coach me on my 8 mistakes' }).click()
+  for (let i = 0; i < 2; i++) {
+    const asked = await page.locator('.miss-review > p').first().textContent()
+    const miss = wrong.find((w) => QUESTION.get(w.id)!.q === asked)!
+    await expect(page.locator('.picked')).toContainText(miss.text)
+    await expect(page.locator('.correct')).toContainText(answerText(QUESTION.get(miss.id)!))
+    await page.getByRole('button', { name: 'Got it, test me' }).click()
+    const next = await answerQuestion(page, i === 0)
+    expect(next.concept).toBe(QUESTION.get(miss.id)!.concept)
+    expect(next.id).not.toBe(miss.id)
+    await page.locator('.feedback .go').click()
+  }
+  await expect(page.getByLabel('1 of 8 fixed')).toBeVisible()
   expect(errors).toEqual([])
 })
 
-test('stopping at a rest stop and reloading keeps your place', async ({ page }) => {
+test('day 7 passes at 29 of 36 and finishes the trip', async ({ page }) => {
+  await page.clock.install({ time: at('2026-12-28') })
+  const s = studied(3)
+  for (const d of [4, 5, 6] as DayNo[]) s.days[d] = { on: `2026-12-2${d + 1}`, right: 30, total: 36, missed: [] }
+  await seed(page, s)
   await page.goto('/')
-  await page.getByRole('button', { name: 'Start day 1' }).click()
-  for (let i = 0; i < 4; i++) { await answerQuestion(page, true); await page.locator('.feedback .go').click() }
-  await expect(page.getByRole('heading', { name: '4 down, 12 to go' })).toBeVisible()
-  await page.getByRole('button', { name: 'Save and stop here' }).click()
-  await page.reload()
-  await expect(page.getByText('Question 5 of 16, right where you left it')).toBeVisible()
-  await page.getByRole('button', { name: 'Keep driving' }).click()
-  const q = await answerQuestion(page, false)
-  await page.reload()
-  expect((await currentQuestion(page)).id).toBe(q.id)
-  await expect(page.locator('.feedback')).toHaveClass(/miss/)
-  await page.goBack()
+  await page.getByRole('button', { name: 'Start final test' }).click()
+  await takeTest(page, 7)
+  await expect(page.getByRole('heading', { level: 1, name: 'You passed' })).toBeVisible()
+  await expect(page.getByText(/^29 of 36/)).toBeVisible()
+  await page.getByRole('button', { name: 'Later' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'You drove the whole route' })).toBeVisible()
 })
 
-test('a rule missed twice in a lesson comes back at the end', async ({ page }) => {
+test('a rule missed twice in coaching comes back at the end', async ({ page }) => {
   await page.clock.install({ time: at('2026-12-23') })
-  await seed(page, record({ ...freshState(), days: { 1: { on: '2026-12-22', right: 15, total: 16, missed: [] } } }, 's-stop-1', false, '2026-12-22', 'quiz'))
+  await seed(page, record(studied(1), 's-stop-1', false, '2026-12-22', 'quiz', 'With your front wheels just inside the intersection'))
   await page.goto('/')
-  await page.getByRole('button', { name: 'Fix 1 mistake, then drive' }).click()
+  await page.getByRole('button', { name: 'Coach me on 1 mistake' }).click()
+  await expect(page.locator('.picked')).toContainText('With your front wheels')
   await page.getByRole('button', { name: 'Got it, test me' }).click()
   const a = await answerQuestion(page, false)
   expect(a.id).not.toBe('s-stop-1')
@@ -70,31 +146,27 @@ test('a rule missed twice in a lesson comes back at the end', async ({ page }) =
   await expect(page.getByRole('heading', { name: 'All fixed' })).toBeVisible()
 })
 
-/** Real clicks for the first three questions, then the same presses from inside the page. */
-const exam = async (page: Page, wrong: number) => {
-  const items: string[] = await page.evaluate(() => JSON.parse(localStorage.getItem('dmv-road-trip')!).session.items)
-  expect(items).toHaveLength(EXAM_LEN)
-  const picks = items.map((id, i) => ({ id, text: choicesFor(QUESTION.get(id)!).find((c) => c.ok === i >= wrong)!.text }))
-  for (let i = 0; i < 3; i++) {
-    await expect(page.getByText(`Question ${i + 1} of ${EXAM_LEN}`)).toBeVisible()
-    await page.getByRole('radio', { name: picks[i].text, exact: true }).check()
-    await page.locator('form .go').click()
-  }
-  await page.evaluate(driveExam, picks.slice(3))
-}
-test('day 7 is the exam, passes at 29 of 36, and finishes the trip', async ({ page }) => {
-  await page.clock.install({ time: at('2026-12-28') })
-  await seed(page, { ...freshState(), days: Object.fromEntries(([1, 2, 3, 4, 5, 6] as DayNo[]).map((d) => [d, { on: `2026-12-2${d + 1}`, right: 16, total: 16, missed: [] }])) })
+test('progress from the first version carries over', async ({ page }) => {
+  const errors = problems(page)
+  const signs = RULES.filter((r) => r.topic === 'signs')
+  await page.clock.install({ time: at('2026-12-22') })
+  await seed(page, {
+    v: 1, sound: true, leg: 4, driveAhead: false, asked: {}, exams: [], activeDates: ['2026-12-21'], reason: 'Tahoe',
+    days: { 1: { on: '2026-12-21', right: 15, total: 16, missed: ['s-stop-1'] } },
+    concepts: Object.fromEntries(signs.map((r, i) => [r.id, { seen: 1, right: i ? 1 : 0, wrong: i ? 0 : 1, lastRight: !!i, needsLesson: !i, missedOn: i ? undefined : '2026-12-21', lastMissedQ: i ? undefined : 's-stop-1' }])),
+  })
   await page.goto('/')
-  await page.getByRole('button', { name: 'Start day 7' }).click()
-  await exam(page, 7)
-  await expect(page.getByRole('heading', { level: 1, name: 'You passed' })).toBeVisible()
-  await expect(page.getByText(/^29 of 36/)).toBeVisible()
-  await page.getByRole('button', { name: 'Back to the route' }).click()
-  await expect(page.getByRole('heading', { level: 1, name: 'You drove the whole route' })).toBeVisible()
+  await expect(page.getByText('15 of 96 rules known')).toBeVisible()
+  await expect(page.getByText('Tahoe')).toBeVisible()
+  await page.getByRole('button', { name: 'Coach me on 1 mistake' }).click()
+  await page.getByRole('button', { name: 'Skip coaching for now' }).click()
+  await expect(page.getByRole('button', { name: 'Next rule' })).toBeVisible()
+  expect((await saved(page)).session!.rules!.every((r) => r.startsWith('l-'))).toBe(true)
+  expect(errors).toEqual([])
 })
+
 test('the answer stays in view while the cars drive off', async ({ page }) => {
-  await seed(page, startSession(freshState(), 'day', ['y-fourway-1', 'p-hill-1'], 1))
+  await seed(page, { ...freshState(), session: studySession(['y-fourway-1', 'p-hill-1']) })
   await page.goto('/#/quiz')
   for (let i = 0; i < 2; i++) {
     await answerQuestion(page, i === 0)
@@ -109,25 +181,14 @@ test('the answer stays in view while the cars drive off', async ({ page }) => {
     await page.locator('.feedback .go').click()
   }
 })
-test('the practice exam fails at 28 of 36 and sends mistakes to the notebook', async ({ page }) => {
-  await page.goto('/#/exam')
-  await page.getByRole('button', { name: 'Start the exam' }).click()
-  await exam(page, 8)
-  await expect(page.getByRole('heading', { level: 1, name: 'Not a pass yet' })).toBeVisible()
-  await page.goto('/#/notebook')
-  await expect(page.locator('section').first().locator('details')).toHaveCount(8)
-  await page.getByRole('button', { name: 'Fix them now' }).click()
-  await expect(page.getByRole('button', { name: 'Got it, test me' })).toBeVisible()
-})
 
 /* Every question in the bank, answered right and wrong in the real page, in parts that run side by side. */
-for (const ok of [true, false]) for (const part of [0, 1]) {
+for (const ok of [true, false]) for (const part of [0, 1, 2]) {
   test(`every question works when answered ${ok ? 'right' : 'wrong'}, part ${part + 1}`, async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' })
     const errors = problems(page)
-    const mine = QUESTIONS.filter((_, i) => i % 2 === part)
-    const s = startSession({ ...freshState(), sound: false }, 'day', mine.map((q) => q.id), 1)
-    await seed(page, { ...s, session: { ...s.session!, leg: 9999 } }) // no rest stops
+    const mine = QUESTIONS.filter((_, i) => i % 3 === part)
+    await seed(page, { ...freshState(), sound: false, session: studySession(mine.map((q) => q.id)) })
     await page.goto('/#/quiz')
     const result = await page.evaluate(drive, { steps: mine.map((q) => plan(q, ok)), ok })
     expect(result.problems).toEqual([])
@@ -163,18 +224,17 @@ test('home, settings, reminder, device code and number cards', async ({ page, co
   await expect(page.getByLabel('Test date')).toHaveValue('2026-12-25')
   await page.getByRole('button', { name: 'Done' }).click()
   await expect(page.getByText('3 days away')).toBeVisible()
-  await expect(page.getByText(/7 quizzes left/)).toBeVisible()
+  await expect(page.getByText(/7 days of the plan left/)).toBeVisible()
 
   await page.goto('/#/numbers')
-  const card = page.getByRole('button', { name: 'Fire hydrant' })
-  await card.click()
+  await page.getByRole('button', { name: 'Fire hydrant' }).click()
   await expect(page.getByRole('button', { name: '15 feet' })).toHaveAttribute('aria-pressed', 'true')
 })
 
 test('no screen scrolls sideways, and lost links go home', async ({ page }) => {
-  let s = freshState()
-  for (const [i, r] of RULES.entries()) s = record(s, r.questions[0].id, i % 3 > 0, '2026-12-20', 'quiz')
-  s = { ...s, days: Object.fromEntries(([1, 2, 3, 4, 5, 6] as DayNo[]).map((d) => [d, { on: '2026-12-20', right: 11, total: 16, missed: [] }])), exams: [{ on: '2026-12-20', right: 30, total: 36 }] }
+  let s = studied(3, '2026-12-20')
+  for (const [i, r] of RULES.entries()) if (i % 3 === 0) s = record(s, r.questions.at(-1)!.id, false, '2026-12-20', 'quiz', 'Something long enough to wrap on a small phone screen')
+  s = { ...s, exams: [{ on: '2026-12-20', right: 30, total: 36 }] }
   await seed(page, s)
   for (const h of ['', 'notebook', 'numbers', 'exam', 'fix', 'lesson']) {
     await page.goto(`/#/${h}`); await page.reload()

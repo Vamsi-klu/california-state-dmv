@@ -24,12 +24,12 @@ export const Notebook = ({ state, today, onFix, onHome }: { state: State; today:
       <section>
         <h2>To fix</h2>
         {broken.length ? <>
-          <p>You missed these. Each one gets a short lesson and a new question.</p>
+          <p>You missed these. Each one gets a short coaching card and a new question.</p>
           {broken.map((r) => <Row key={r.id} r={r} extra={state.concepts[r.id].wrong > 1 ? `missed ${state.concepts[r.id].wrong} times` : undefined} />)}
-          <div className="actions"><button type="button" className="go" onClick={onFix}>Fix them now</button><button type="button" className="quiet" onClick={copy}>{copied ? 'Copied' : 'Copy the list'}</button></div>
+          <div className="actions"><button type="button" className="go" onClick={onFix}>Coach me on these</button><button type="button" className="quiet" onClick={copy}>{copied ? 'Copied' : 'Copy the list'}</button></div>
         </> : <p>Nothing waiting. Missed rules show up here.</p>}
       </section>
-      {back.length > 0 && <section><h2>Fixed, one check left</h2><p>These come back once in a later quiz.</p>{back.map((r) => <Row key={r.id} r={r} />)}</section>}
+      {back.length > 0 && <section><h2>Fixed, one check left</h2><p>These come back once in a later test.</p>{back.map((r) => <Row key={r.id} r={r} />)}</section>}
       {solid.length > 0 && <section><h2>You know these ({solid.length})</h2>{solid.map((r) => <Row key={r.id} r={r} />)}</section>}
       {fresh.length > 0 && <section><h2>Not seen yet ({fresh.length})</h2>{fresh.map((r) => <Row key={r.id} r={r} />)}</section>}
     </main>

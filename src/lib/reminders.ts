@@ -17,9 +17,9 @@ export const reminderFile = (firstDay: string, count: number, time: string, url:
     return [
       'BEGIN:VEVENT', `UID:permit-road-trip-${day}@california-state-dmv`, `DTSTAMP:${dtstamp}`,
       `DTSTART:${at(day, 0)}`, `DTEND:${at(day, 15)}`,
-      `SUMMARY:${esc('Permit practice: just 4 questions')}`,
-      `DESCRIPTION:${esc(`Two minutes counts. Open ${url}`)}`, `URL:${url}`,
-      'BEGIN:VALARM', 'ACTION:DISPLAY', 'TRIGGER:PT0M', `DESCRIPTION:${esc('Permit practice: just 4 questions')}`, 'END:VALARM',
+      `SUMMARY:${esc('Permit practice')}`,
+      `DESCRIPTION:${esc(`Even a few minutes count. Open ${url}`)}`, `URL:${url}`,
+      'BEGIN:VALARM', 'ACTION:DISPLAY', 'TRIGGER:PT0M', `DESCRIPTION:${esc('Permit practice')}`, 'END:VALARM',
       'END:VEVENT',
     ].join('\r\n')
   })

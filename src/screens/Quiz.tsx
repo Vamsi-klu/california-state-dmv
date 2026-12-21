@@ -1,14 +1,25 @@
 import { useEffect, useState } from 'react'
 import { CONCEPT, QUESTION, TOPIC_NAME } from '../data'
-import { DAYS, choicesFor, shuffle } from '../lib/engine'
-import type { Session } from '../lib/engine'
+import { choicesFor, planFor, shuffle, studyCard } from '../lib/engine'
+import type { DayNo, Session } from '../lib/engine'
 import { buzz, play } from '../lib/sound'
 import { Back, VisualView } from '../ui/bits'
 import { Feedback } from '../ui/Feedback'
 import { HiddenPostcard, Postcard, SideCar } from '../ui/Postcard'
 import { QuestionCard } from '../ui/QuestionCard'
+import { TeachCard } from '../ui/TeachCard'
 
-interface Props { session: Session; reason?: string; onAnswer: (ok: boolean) => void; onNext: () => void; onFinish: () => void; onLeave: () => void }
+interface Props {
+  session: Session
+  reason?: string
+  /** Pieces of today's postcard. */
+  shown: { shown: number; of: number }
+  onStudied: () => void
+  onAnswer: (ok: boolean, given: string) => void
+  onNext: () => void
+  onFinish: () => void
+  onLeave: () => void
+}
 
 const runLength = (ses: Session) => {
   let n = 0
@@ -16,20 +27,22 @@ const runLength = (ses: Session) => {
   return n
 }
 
-export const Quiz = (p: Props) => (p.session.kind === 'exam' || p.session.day === 7 ? <ExamRun {...p} /> : <DayRun {...p} />)
+export const Quiz = (p: Props) => (p.session.kind === 'study' ? <StudyRun {...p} /> : <TestRun {...p} />)
 
-const DayRun = ({ session: ses, reason, onAnswer, onNext, onFinish, onLeave }: Props) => {
+/** Read four cards, answer four questions, repeat. */
+const StudyRun = ({ session: ses, reason, shown, onStudied, onAnswer, onNext, onFinish, onLeave }: Props) => {
   const total = ses.items.length
   const over = ses.idx >= total
   const [resting, setResting] = useState(false)
   useEffect(() => { if (over) onFinish() }, [over]) // eslint-disable-line
   if (over) return null
+  const day = ses.day!
+  const card = studyCard(ses)
   const q = QUESTION.get(ses.items[ses.idx])!
   const result = ses.answers[q.id]
   const answered = Object.keys(ses.answers).length
-  const day = ses.day!
 
-  if (resting) return <Rest day={day} done={ses.idx} total={total} reason={reason} onGo={() => setResting(false)} onLeave={onLeave} />
+  if (resting) return <Rest day={day} done={ses.idx} total={total} shown={shown} reason={reason} onGo={() => setResting(false)} onLeave={onLeave} />
 
   const next = () => {
     const n = ses.idx + 1
@@ -37,18 +50,23 @@ const DayRun = ({ session: ses, reason, onAnswer, onNext, onFinish, onLeave }: P
     onNext()
     window.scrollTo(0, 0)
   }
+  const topic = CONCEPT.get(card?.rule ?? q.concept)!.topic
   return (
     <main className="quiz">
       <header className="strip">
         <Postcard day={day} />
-        <div className="strip-top"><Back onClick={onLeave}>Leave</Back><span>{TOPIC_NAME[CONCEPT.get(q.concept)!.topic]}</span></div>
-        <div className="track" role="progressbar" aria-label="Quiz progress" aria-valuemin={0} aria-valuemax={total} aria-valuenow={answered}>
+        <div className="strip-top"><Back onClick={onLeave}>Leave</Back><span>{TOPIC_NAME[topic]}</span></div>
+        <div className="track" role="progressbar" aria-label="Rules checked" aria-valuemin={0} aria-valuemax={total} aria-valuenow={answered}>
           {ses.items.map((id, i) => <i key={id} className={ses.answers[id] === undefined ? '' : ses.answers[id] ? 'ok' : 'cone'} style={{ left: `${((i + 0.5) / total) * 100}%` }} />)}
           <div className="mover" style={{ left: `${(answered / total) * 100}%` }}><SideCar /></div>
         </div>
       </header>
-      <QuestionCard key={q.id} q={q} result={result} onAnswer={(ok) => { play(ok ? 'right' : 'wrong', runLength(ses)); buzz(ok); onAnswer(ok) }} />
-      {result !== undefined && <Feedback q={q} ok={result} run={runLength(ses)} note={result ? undefined : 'This goes into your next lesson.'} next={ses.idx + 1 === total ? 'Finish day ' + day : 'Next'} onNext={next} />}
+      {card
+        ? <TeachCard key={card.rule} id={card.rule} button={card.left > 1 ? 'Next rule' : 'Test me on these'} onNext={() => { onStudied(); window.scrollTo(0, 0) }} />
+        : <>
+          <QuestionCard key={q.id} q={q} result={result} onAnswer={(ok, given) => { play(ok ? 'right' : 'wrong', runLength(ses)); buzz(ok); onAnswer(ok, given) }} />
+          {result !== undefined && <Feedback q={q} ok={result} run={runLength(ses)} note={result ? undefined : 'This goes into your next coaching session.'} next={ses.idx + 1 === total ? 'Finish day ' + day : 'Next'} onNext={next} />}
+        </>}
     </main>
   )
 }
@@ -58,23 +76,23 @@ const restLine = (done: number, total: number) => {
   if (done <= 4) return 'Starting was the hard part, and you already did it.'
   if (left <= 4) return 'One short stretch left. Finish it and today is done.'
   if (done * 2 >= total) return 'More than halfway. Stopping now would take longer to explain than finishing.'
-  return 'Every one you answer uncovers a piece of the postcard.'
+  return 'Every rule you learn uncovers a piece of the postcard.'
 }
-const Rest = ({ day, done, total, reason, onGo, onLeave }: { day: Exclude<Session['day'], undefined>; done: number; total: number; reason?: string; onGo: () => void; onLeave: () => void }) => (
+const Rest = ({ day, done, total, shown, reason, onGo, onLeave }: { day: DayNo; done: number; total: number; shown: Props['shown']; reason?: string; onGo: () => void; onLeave: () => void }) => (
   <main className="rest">
-    <HiddenPostcard day={day} shown={done} of={total} />
+    <HiddenPostcard day={day} shown={shown.shown} of={shown.of} />
     <div className="rest-text">
       <h1>{done} down, {total - done} to go</h1>
       <p>{restLine(done, total)}</p>
       {reason && <p>You are doing this for: <strong>{reason}</strong></p>}
       <div className="actions"><button type="button" className="go" autoFocus onClick={onGo}>Keep driving</button><button type="button" className="quiet" onClick={onLeave}>Save and stop here</button></div>
-      <p className="small">{DAYS[day - 1].place} is postcard {day} of 7. Your place is saved.</p>
+      <p className="small">{planFor(day).place} is postcard {day} of 7. Your place is saved.</p>
     </div>
   </main>
 )
 
-/* The practice exam looks plain on purpose. No hints, no score until the end. */
-const ExamRun = ({ session: ses, onAnswer, onNext, onFinish, onLeave }: Props) => {
+/* Tests look plain on purpose. No hints, no score until the end. */
+const TestRun = ({ session: ses, onAnswer, onNext, onFinish, onLeave }: Props) => {
   const total = ses.items.length
   const over = ses.idx >= total
   useEffect(() => { if (over) onFinish() }, [over]) // eslint-disable-line
@@ -83,23 +101,23 @@ const ExamRun = ({ session: ses, onAnswer, onNext, onFinish, onLeave }: Props) =
   return (
     <main className="exam">
       <header><Back onClick={onLeave}>Leave</Back><span>Question {ses.idx + 1} of {total}</span></header>
-      <progress max={total} value={ses.idx} aria-label="Exam progress" />
-      <ExamQuestion key={q.id} id={q.id} last={ses.idx + 1 === total} onNext={(ok) => { if (ses.answers[q.id] === undefined) onAnswer(ok); onNext(); window.scrollTo(0, 0) }} />
+      <progress max={total} value={ses.idx} aria-label="Test progress" />
+      <TestQuestion key={q.id} id={q.id} last={ses.idx + 1 === total} onNext={(ok, given) => { if (ses.answers[q.id] === undefined) onAnswer(ok, given); onNext(); window.scrollTo(0, 0) }} />
     </main>
   )
 }
-const ExamQuestion = ({ id, last, onNext }: { id: string; last: boolean; onNext: (ok: boolean) => void }) => {
+const TestQuestion = ({ id, last, onNext }: { id: string; last: boolean; onNext: (ok: boolean, given: string) => void }) => {
   const q = QUESTION.get(id)!
   const [list] = useState(() => (q.kind === 'dial' ? choicesFor(q) : shuffle(choicesFor(q))))
   const [mine, setMine] = useState<number>()
   return (
-    <form data-q={q.id} onSubmit={(e) => { e.preventDefault(); if (mine !== undefined) onNext(list[mine].ok) }}>
+    <form data-q={q.id} onSubmit={(e) => { e.preventDefault(); if (mine !== undefined) onNext(list[mine].ok, list[mine].text) }}>
       <h1 id="question-text">{q.q}</h1>
       {q.visual && <div className="visual"><VisualView v={q.visual} /></div>}
       <fieldset aria-labelledby="question-text">
         {list.map((c, i) => <label key={c.text}><input type="radio" name="choice" checked={mine === i} onChange={() => setMine(i)} />{c.text}</label>)}
       </fieldset>
-      <button type="submit" className="go" disabled={mine === undefined}>{last ? 'Finish exam' : 'Next question'}</button>
+      <button type="submit" className="go" disabled={mine === undefined}>{last ? 'Finish test' : 'Next question'}</button>
     </form>
   )
 }

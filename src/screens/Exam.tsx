@@ -4,14 +4,14 @@ import { Back } from '../ui/bits'
 
 export const Exam = ({ state, onStart, onResume, onHome }: { state: State; onStart: () => void; onResume: () => void; onHome: () => void }) => {
   const running = state.session?.kind === 'exam'
-  const dayOpen = state.session?.kind === 'day'
+  const dayOpen = !!state.session && state.session.kind !== 'exam'
   return (
     <main className="page">
       <Back onClick={onHome} />
       <h1>Practice exam</h1>
-      <p>{EXAM_LEN} questions with three choices each, like the real thing. You need {EXAM_PASS} right. No hints and no score until the end.</p>
+      <p>{EXAM_LEN} exam-level questions with three choices each. You need {EXAM_PASS} right. No hints and no score until the end. Your weak rules come up more often.</p>
       {dayOpen
-        ? <p><strong>Finish the daily quiz you started first.</strong> Your place is saved.</p>
+        ? <p><strong>Finish the day you started first.</strong> Your place is saved.</p>
         : <div className="actions"><button type="button" className="go" onClick={running ? onResume : onStart}>{running ? `Continue at question ${state.session!.idx + 1}` : 'Start the exam'}</button></div>}
       {state.exams.length > 0 && (
         <section><h2>Your results</h2>

@@ -1,22 +1,22 @@
 # Permit Road Trip
 
-A seven-day practice app for the California DMV knowledge test (Class C). One short quiz a day. Whatever you miss opens the next day's lesson.
+A seven-day practice app for the California DMV knowledge test (Class C). Three days to learn the rules, then four days of exam-level tests with coaching on every mistake.
 
 ## How the week works
 
-| Day | Stop | Topic |
+| Day | Stop | What happens |
 | --- | --- | --- |
-| 1 | Redwood Coast | Signs and signals |
-| 2 | Golden Gate | Lanes and turns |
-| 3 | Yosemite | Who goes first |
-| 4 | Big Sur | Speed and parking |
-| 5 | Santa Monica | Weather and emergencies |
-| 6 | Joshua Tree | Alcohol, phones and the law |
-| 7 | San Diego | Full practice exam, 36 questions |
+| 1 | Redwood Coast | Learn signs, signals and lanes |
+| 2 | Golden Gate | Learn who goes first, speed and parking |
+| 3 | Yosemite | Learn emergencies and the law |
+| 4 to 6 | Big Sur, Santa Monica, Joshua Tree | Practice tests 1 to 3, then coaching |
+| 7 | San Diego | Final test, then coaching |
 
-- **Learning from mistakes.** A missed rule becomes a lesson the next day: the rule, a memory trick, then a *different* question on the same rule. Get it right and it comes back once more in a later quiz.
-- **For low-energy days.** Pick 4, 8 or 16 questions. You can stop at any rest stop and your place is saved.
-- **Question types.** Tap the car that goes first, turn the wheels for hill parking, slide to a speed or distance, put steps in order, call it legal or not legal, and plain three-choice questions.
+- **Study days.** Read four short rule cards, answer four questions about those rules, repeat. 32 rules a day.
+- **Test days.** 36 exam-level questions with no hints. At least four per topic, and the rest go where you are weakest.
+- **Coaching.** For each mistake you see what you picked, the right answer and why the wrong one was tempting. Then you get a *different* question on the same rule. Fixed rules come back in the next test.
+- **For low-energy days.** On study days pick 4 rules, 8 rules or all of it. You can stop at any point and your place is saved.
+- **Hands-on questions.** Tap the car that goes first, turn the wheels for hill parking, slide to a speed or distance, put steps in order.
 - **Extra practice.** Mistakes notebook, number flip cards, and a practice exam you can repeat.
 - **Reminders.** The home page makes a calendar file with one alert a day.
 
@@ -39,8 +39,8 @@ With the dev server running, `/#/gallery` shows every drawing on one page.
 
 ## Where things are
 
-- `src/data/` has the 96 rules and their questions, one file per topic. In a three-choice question the first answer is the right one. The app shuffles them.
-- `src/lib/engine.ts` picks questions, records answers and builds lessons. It has no UI code.
+- `src/data/` has the 96 rules and their questions, one file per topic. `hard.ts` has two exam-level questions per rule, each with a note on the tempting mistake. In a three-choice question the first answer is the right one. The app shuffles them.
+- `src/lib/engine.ts` picks questions, records answers, builds tests and queues coaching. It has no UI code.
 - `src/ui/` has the drawings and question cards. `src/screens/` has the pages.
 
 To add a question, add it to the end of a rule's list. Question ids come from their position, so inserting one in the middle would change saved progress.

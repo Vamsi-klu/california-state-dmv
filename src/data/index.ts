@@ -6,8 +6,15 @@ import { yielding } from './yield'
 import { speed } from './speed'
 import { safe } from './safe'
 import { law } from './law'
+import { HARD } from './hard'
 
-export const RULES: Rule[] = [...signs, ...lanes, ...yielding, ...speed, ...safe, ...law]
+export const RULES: Rule[] = [...signs, ...lanes, ...yielding, ...speed, ...safe, ...law].map((r) => ({
+  ...r,
+  questions: [
+    ...r.questions,
+    ...(HARD[r.id] ?? []).map(([q, right, w1, w2, why, x], i): Question => ({ kind: 'mc', id: `${r.id}-h${i + 1}`, concept: r.id, q, a: [right, w1, w2], why, hard: true, ...x })),
+  ],
+}))
 export const CONCEPT = new Map<string, Rule>(RULES.map((r) => [r.id, r]))
 export const QUESTIONS: Question[] = RULES.flatMap((r) => r.questions)
 export const QUESTION = new Map<string, Question>(QUESTIONS.map((q) => [q.id, q]))

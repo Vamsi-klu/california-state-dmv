@@ -166,7 +166,7 @@ export const Postcard = ({ day, className = '' }: { day: DayNo; className?: stri
 
 /** The postcard uncovers one tile for every question answered, right or wrong. */
 export const HiddenPostcard = ({ day, shown, of, name }: { day: DayNo; shown: number; of: number; name?: string }) => {
-  const cols = of === 36 ? 9 : 4
+  const cols = of === 36 ? 9 : 8
   return (
     <div className="hidden-card" role="img" aria-label={`Postcard, ${shown} of ${of} pieces uncovered`}>
       <Postcard day={day} />

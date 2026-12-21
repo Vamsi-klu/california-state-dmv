@@ -31,7 +31,11 @@ export type Visual =
   | { t: 'hand'; id: 'left' | 'right' | 'stop' }
   | { t: 'scene'; scene: Scene }
 
-interface Base { id: string; concept: string; q: string; why?: string; visual?: Visual }
+interface Base {
+  id: string; concept: string; q: string; why?: string; visual?: Visual
+  /** Written to exam level: every wrong answer is a mistake people really make. */
+  hard?: boolean
+}
 /** The first entry of `a` is always the right one. The app shuffles before showing. */
 export interface McQ extends Base { kind: 'mc'; a: [string, string, string] }
 export interface VerdictQ extends Base { kind: 'verdict'; legal: boolean }

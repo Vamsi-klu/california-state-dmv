@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { DialQ, McQ, OrderQ, Question, TapQ, VerdictQ, WheelsQ } from '../data'
-import { choicesFor, dialRight, formatValue, shuffle } from '../lib/engine'
+import { choicesFor, dialRight, formatValue, shuffle, targetText } from '../lib/engine'
 import { TopCar } from './Road'
 import { SceneView } from './SceneView'
 import { VisualView } from './bits'
@@ -9,7 +9,8 @@ interface Props<Q = Question> {
   q: Q
   /** Set once the question has been answered. */
   result?: boolean
-  onAnswer: (ok: boolean) => void
+  /** `given` is what was picked, in words. */
+  onAnswer: (ok: boolean, given: string) => void
 }
 
 /** Questions whose picture shows the right answer once it is locked in. */
@@ -51,7 +52,7 @@ const Choices = ({ q, result, onAnswer }: Props<McQ>) => {
   const [mine, setMine] = useState<number>()
   const list = useMemo(() => shuffle(choicesFor(q)), [q])
   const done = result !== undefined
-  const pick = (i: number) => { if (done) return; setMine(i); onAnswer(list[i].ok) }
+  const pick = (i: number) => { if (done) return; setMine(i); onAnswer(list[i].ok, list[i].text) }
   const latest = useRef(pick)
   latest.current = pick
   useEffect(() => {
@@ -71,7 +72,7 @@ const Choices = ({ q, result, onAnswer }: Props<McQ>) => {
 const Verdict = ({ q, result, onAnswer }: Props<VerdictQ>) => {
   const [mine, setMine] = useState<boolean>()
   const done = result !== undefined
-  const pick = (v: boolean) => { setMine(v); onAnswer(v === q.legal) }
+  const pick = (v: boolean) => { setMine(v); onAnswer(v === q.legal, v ? 'Legal' : 'Not legal') }
   return (
     <div className="verdict" role="group" aria-labelledby="question-text">
       {[true, false].map((v) => (
@@ -107,7 +108,7 @@ const Dial = ({ q, result, onAnswer }: Props<DialQ>) => {
           onChange={(e) => setV(Number(e.target.value))} style={{ ['--fill' as string]: `${((shown - q.min) / (q.max - q.min)) * 100}%` }} />
         <button type="button" aria-label="More" disabled={done || v >= q.max} onClick={() => move(1)}>+</button>
       </div>
-      {!done && <button type="button" className="go" onClick={() => onAnswer(dialRight(q, v))}>Lock in {formatValue(v, q.unit)}</button>}
+      {!done && <button type="button" className="go" onClick={() => onAnswer(dialRight(q, v), formatValue(v, q.unit))}>Lock in {formatValue(v, q.unit)}</button>}
     </div>
   )
 }
@@ -137,7 +138,7 @@ const Order = ({ q, result, onAnswer }: Props<OrderQ>) => {
           )
         })}
       </ol>
-      {!done && <button type="button" className="go" disabled={picked.length < list.length} onClick={() => onAnswer(picked.every((s, i) => s === q.steps[i]))}>Check my order</button>}
+      {!done && <button type="button" className="go" disabled={picked.length < list.length} onClick={() => onAnswer(picked.every((s, i) => s === q.steps[i]), picked.join(', then '))}>Check my order</button>}
     </div>
   )
 }
@@ -149,7 +150,7 @@ const Tap = ({ q, result, onAnswer }: Props<TapQ>) => {
   const moves = q.scene.k === 'cross' || q.scene.k === 'round' || q.scene.k === 'hill'
   return (
     <div className="tap-scene">
-      <SceneView scene={q.scene} onPick={(id) => { setMine(id); onAnswer(id === q.answer) }} picked={mine} answer={q.answer} reveal={done} playKey={again} />
+      <SceneView scene={q.scene} onPick={(id) => { setMine(id); onAnswer(id === q.answer, targetText(q.scene, id)) }} picked={mine} answer={q.answer} reveal={done} playKey={again} />
       {done && moves && <button type="button" className="quiet" onClick={() => setAgain((n) => n + 1)}>Play it again</button>}
     </div>
   )
@@ -191,7 +192,7 @@ const Wheels = ({ q, result, onAnswer }: Props<WheelsQ>) => {
         <input type="range" min={-1} max={1} step={1} value={shown} disabled={done} aria-labelledby="question-text" aria-valuetext={say} onChange={(e) => setTurn(Number(e.target.value))} style={{ ['--fill' as string]: `${(shown + 1) * 50}%` }} />
         <span>Right</span>
       </div>
-      {!done && <button type="button" className="go" disabled={turn === 0} onClick={() => onAnswer(turn === right)}>{turn === 0 ? 'Turn the wheels first' : `Park with wheels ${say.toLowerCase()}`}</button>}
+      {!done && <button type="button" className="go" disabled={turn === 0} onClick={() => onAnswer(turn === right, `Wheels ${say.toLowerCase()}`)}>{turn === 0 ? 'Turn the wheels first' : `Park with wheels ${say.toLowerCase()}`}</button>}
     </div>
   )
 }
