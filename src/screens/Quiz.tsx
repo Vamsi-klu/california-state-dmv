@@ -15,7 +15,9 @@ interface Props {
   /** Pieces of today's postcard. */
   shown: { shown: number; of: number }
   onStudied: () => void
-  onAnswer: (ok: boolean, given: string) => void
+  onAnswer: (ok: boolean, given: string, ms: number) => void
+  /** A rest stop came up. */
+  onRest: (done: number, left: number) => void
   onNext: () => void
   onFinish: () => void
   onLeave: () => void
@@ -30,7 +32,7 @@ const runLength = (ses: Session) => {
 export const Quiz = (p: Props) => (p.session.kind === 'study' ? <StudyRun {...p} /> : <TestRun {...p} />)
 
 /** Read four cards, answer four questions, repeat. */
-const StudyRun = ({ session: ses, reason, shown, onStudied, onAnswer, onNext, onFinish, onLeave }: Props) => {
+const StudyRun = ({ session: ses, reason, shown, onStudied, onAnswer, onRest, onNext, onFinish, onLeave }: Props) => {
   const total = ses.items.length
   const over = ses.idx >= total
   const [resting, setResting] = useState(false)
@@ -46,7 +48,7 @@ const StudyRun = ({ session: ses, reason, shown, onStudied, onAnswer, onNext, on
 
   const next = () => {
     const n = ses.idx + 1
-    if (n < total && n % ses.leg === 0) { setResting(true); play('rest') }
+    if (n < total && n % ses.leg === 0) { setResting(true); play('rest'); onRest(n, total - n) }
     onNext()
     window.scrollTo(0, 0)
   }
@@ -64,7 +66,7 @@ const StudyRun = ({ session: ses, reason, shown, onStudied, onAnswer, onNext, on
       {card
         ? <TeachCard key={card.rule} id={card.rule} button={card.left > 1 ? 'Next rule' : 'Test me on these'} onNext={() => { onStudied(); window.scrollTo(0, 0) }} />
         : <>
-          <QuestionCard key={q.id} q={q} result={result} onAnswer={(ok, given) => { play(ok ? 'right' : 'wrong', runLength(ses)); buzz(ok); onAnswer(ok, given) }} />
+          <QuestionCard key={q.id} q={q} result={result} onAnswer={(ok, given, ms) => { play(ok ? 'right' : 'wrong', runLength(ses)); buzz(ok); onAnswer(ok, given, ms) }} />
           {result !== undefined && <Feedback q={q} ok={result} run={runLength(ses)} note={result ? undefined : 'This goes into your next coaching session.'} next={ses.idx + 1 === total ? 'Finish day ' + day : 'Next'} onNext={next} />}
         </>}
     </main>
@@ -102,16 +104,17 @@ const TestRun = ({ session: ses, onAnswer, onNext, onFinish, onLeave }: Props) =
     <main className="exam">
       <header><Back onClick={onLeave}>Leave</Back><span>Question {ses.idx + 1} of {total}</span></header>
       <progress max={total} value={ses.idx} aria-label="Test progress" />
-      <TestQuestion key={q.id} id={q.id} last={ses.idx + 1 === total} onNext={(ok, given) => { if (ses.answers[q.id] === undefined) onAnswer(ok, given); onNext(); window.scrollTo(0, 0) }} />
+      <TestQuestion key={q.id} id={q.id} last={ses.idx + 1 === total} onNext={(ok, given, ms) => { if (ses.answers[q.id] === undefined) onAnswer(ok, given, ms); onNext(); window.scrollTo(0, 0) }} />
     </main>
   )
 }
-const TestQuestion = ({ id, last, onNext }: { id: string; last: boolean; onNext: (ok: boolean, given: string) => void }) => {
+const TestQuestion = ({ id, last, onNext }: { id: string; last: boolean; onNext: (ok: boolean, given: string, ms: number) => void }) => {
   const q = QUESTION.get(id)!
   const [list] = useState(() => (q.kind === 'dial' ? choicesFor(q) : shuffle(choicesFor(q))))
   const [mine, setMine] = useState<number>()
+  const [shownAt] = useState(() => performance.now())
   return (
-    <form data-q={q.id} onSubmit={(e) => { e.preventDefault(); if (mine !== undefined) onNext(list[mine].ok, list[mine].text) }}>
+    <form data-q={q.id} onSubmit={(e) => { e.preventDefault(); if (mine !== undefined) onNext(list[mine].ok, list[mine].text, Math.round(performance.now() - shownAt)) }}>
       <h1 id="question-text">{q.q}</h1>
       {q.visual && <div className="visual"><VisualView v={q.visual} /></div>}
       <fieldset aria-labelledby="question-text">

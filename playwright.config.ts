@@ -10,10 +10,10 @@ export default defineConfig({
   fullyParallel: true,
   workers: process.env.CI ? 2 : 4,
   reporter: 'line',
-  use: { baseURL: process.env.E2E_URL ?? `http://127.0.0.1:${port}`, launchOptions: { executablePath }, trace: process.env.E2E_TRACE ? 'on' : 'off', timezoneId: 'America/Los_Angeles' },
+  use: { baseURL: process.env.E2E_URL ?? `http://localhost:${port}`, launchOptions: { executablePath }, trace: process.env.E2E_TRACE ? 'on' : 'off', timezoneId: 'America/Los_Angeles' },
   projects: [
     { name: 'phone', use: { ...devices['Pixel 7'] } },
     { name: 'desktop', use: { viewport: { width: 1280, height: 800 } } },
   ],
-  webServer: process.env.E2E_URL ? undefined : { command: `npm run build && npx vite preview --port ${port} --strictPort --host 127.0.0.1`, url: `http://127.0.0.1:${port}`, timeout: 60_000 },
+  webServer: process.env.E2E_URL ? undefined : { command: `npm run build && npx vite preview --port ${port} --strictPort --host localhost`, url: `http://localhost:${port}`, timeout: 60_000 },
 })

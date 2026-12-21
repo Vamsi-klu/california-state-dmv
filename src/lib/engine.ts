@@ -1,4 +1,4 @@
-import { CONCEPT, QUESTION, QUESTIONS, RULES, rulesIn } from '../data'
+import { CONCEPT, QUESTION, RULES, rulesIn } from '../data'
 import type { DialQ, Question, Scene, TopicId } from '../data'
 
 /* ---------- The plan: three days to learn, four days of tests with coaching ---------- */
@@ -77,6 +77,8 @@ export interface State {
   exams: ExamResult[]
   activeDates: string[]
   session?: Session
+  /** Goes up by one on "Start over", so older progress on another device cannot bring itself back. */
+  epoch?: number
 }
 
 export const freshState = (): State => ({
@@ -355,9 +357,7 @@ export const answerText = (q: Question): string => {
   }
 }
 
-/* ---------- Save, load, move between devices ---------- */
-
-const KEY = 'dmv-road-trip'
+/* ---------- Loading saved progress ---------- */
 
 type Old = Omit<State, 'v' | 'leg'> & { v: 1 | 2; leg: number }
 const valid = (x: unknown): x is Old => {
@@ -393,23 +393,14 @@ const clean = (old: Old): State => {
   }
 }
 
-export const load = (store: Pick<Storage, 'getItem'> = localStorage): State => {
+/** Accepts saved text or a parsed object. Returns nothing when it is not progress from this app. */
+export const parseState = (raw: unknown): State | null => {
   try {
-    const raw = JSON.parse(store.getItem(KEY) ?? 'null')
-    return valid(raw) ? clean(raw) : freshState()
-  } catch { return freshState() }
-}
-
-export const save = (s: State, store: Pick<Storage, 'setItem'> = localStorage): void => {
-  try { store.setItem(KEY, JSON.stringify(s)) } catch { /* private mode: progress lasts for this visit only */ }
-}
-
-export const exportCode = (s: State): string => btoa(unescape(encodeURIComponent(JSON.stringify(s))))
-export const importCode = (code: string): State | null => {
-  try {
-    const raw = JSON.parse(decodeURIComponent(escape(atob(code.trim()))))
-    return valid(raw) ? clean(raw) : null
+    const v = typeof raw === 'string' ? JSON.parse(raw) : raw
+    return valid(v) ? clean(v) : null
   } catch { return null }
 }
 
-export const totalQuestions = QUESTIONS.length
+export const load = (key: string, store?: Pick<Storage, 'getItem'>): State => {
+  try { return parseState((store ?? localStorage).getItem(key)) ?? freshState() } catch { return freshState() }
+}

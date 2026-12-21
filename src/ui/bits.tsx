@@ -1,7 +1,8 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { handbookLink } from '../data'
 import type { Visual } from '../data'
+import { useTrack } from '../lib/account'
 import { Hand, Lines, Signal } from './Road'
 import { SceneView } from './SceneView'
 import { Sign } from './Sign'
@@ -16,9 +17,10 @@ export const VisualView = ({ v, demo, playKey }: { v: Visual; demo?: boolean; pl
   }
 }
 
-export const HandbookLink = ({ page }: { page: number }) => (
-  <a className="handbook" href={handbookLink(page)} target="_blank" rel="noreferrer">Handbook page {page}</a>
-)
+export const HandbookLink = ({ page }: { page: number }) => {
+  const track = useTrack()
+  return <a className="handbook" href={handbookLink(page)} target="_blank" rel="noreferrer" onClick={() => track('handbook_opened', { page })}>Handbook page {page}</a>
+}
 
 /** Speedometer: rules known out of all rules. */
 export const Gauge = ({ value, max }: { value: number; max: number }) => {
@@ -52,3 +54,10 @@ export const Back = ({ onClick, children = 'Home' }: { onClick: () => void; chil
     <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M12 4 6 10l6 6" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" /></svg>{children}
   </button>
 )
+
+/** A recovery code with a copy button. */
+export const CodeBox = ({ code }: { code: string }) => {
+  const [copied, setCopied] = useState(false)
+  const copy = async () => { try { await navigator.clipboard.writeText(code); setCopied(true) } catch { setCopied(false) } }
+  return <div className="code-box"><output>{code}</output><button type="button" className="quiet" onClick={copy}>{copied ? 'Copied' : 'Copy'}</button></div>
+}

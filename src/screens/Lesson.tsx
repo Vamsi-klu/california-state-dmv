@@ -1,5 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Question } from '../data'
+import { useTrack } from '../lib/account'
 import { LESSON_CAP } from '../lib/engine'
 import type { ConceptState } from '../lib/engine'
 import { buzz, play } from '../lib/sound'
@@ -13,7 +14,7 @@ interface Props {
   ids: string[]
   concepts: Record<string, ConceptState>
   pick: (concept: string) => Question
-  onProve: (qid: string, ok: boolean, given: string) => void
+  onProve: (qid: string, ok: boolean, given: string, ms: number) => void
   done: { label: string; go: () => void }
   /** Starts another round when more mistakes are waiting. */
   onMore: () => void
@@ -31,6 +32,14 @@ export const Lesson = ({ ids, concepts, pick, onProve, done, onMore, onLeave }: 
   const [fixed, setFixed] = useState(0)
   const [givenUp, setGivenUp] = useState(0)
   const now = cards[0]
+  const track = useTrack()
+  const logged = useRef('')
+  useEffect(() => {
+    const step = now ? 'started' : 'finished'
+    if (!total || logged.current === step) return
+    logged.current = step
+    if (now) track('coaching_started', { count: total }); else track('coaching_finished', { fixed, total })
+  }, [now, total, fixed, track])
 
   if (!now) {
     const waiting = ids.length - givenUp
@@ -64,11 +73,11 @@ export const Lesson = ({ ids, concepts, pick, onProve, done, onMore, onLeave }: 
         ? <TeachCard key={`${now.id}-${now.tries}`} id={now.id} missed={now.missed} button="Got it, test me" onNext={() => { setQ(pick(now.id)); window.scrollTo(0, 0) }} />
         : (
           <>
-            <QuestionCard key={`${q.id}-${now.tries}`} q={q} result={result} onAnswer={(ok, given) => { play(ok ? 'right' : 'wrong'); buzz(ok); setResult(ok); onProve(q.id, ok, given) }} />
+            <QuestionCard key={`${q.id}-${now.tries}`} q={q} result={result} onAnswer={(ok, given, ms) => { play(ok ? 'right' : 'wrong'); buzz(ok); setResult(ok); onProve(q.id, ok, given, ms) }} />
             {result !== undefined && <Feedback q={q} ok={result} note={result ? 'Fixed.' : now.tries < 2 ? 'We will come back to this one in a minute.' : 'This one waits for your next coaching session.'} next="Next" onNext={next} />}
           </>
         )}
-      {!q && done.label !== 'Back home' && <button type="button" className="quiet skip" onClick={done.go}>Skip coaching for now</button>}
+      {!q && done.label !== 'Back home' && <button type="button" className="quiet skip" onClick={() => { track('coaching_skipped'); done.go() }}>Skip coaching for now</button>}
     </main>
   )
 }

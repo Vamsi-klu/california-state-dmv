@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { CONCEPT, QUESTION, TOPIC_NAME } from '../data'
+import { useTrack } from '../lib/account'
 import { answerText, passed, planFor, sessionScore, topicScores } from '../lib/engine'
 import type { Session } from '../lib/engine'
 import { mistakesText } from '../lib/share'
@@ -15,6 +16,7 @@ export const Result = ({ session: ses, waiting, onCoach, onHome }: Props) => {
   const pass = passed({ right, total })
   const need = Math.ceil(total * 0.8)
   const [copied, setCopied] = useState(false)
+  const track = useTrack()
   useEffect(() => { if (!test || pass) play('finish') }, [test, pass])
   const title = test ? (pass ? 'You passed' : 'Not a pass yet') : `Day ${ses.day} done`
   const line = test
@@ -24,7 +26,7 @@ export const Result = ({ session: ses, waiting, onCoach, onHome }: Props) => {
     : missed.length ? `${right} of ${total} right on the checks. The ${missed.length === 1 ? 'one' : missed.length} you missed will open your next session.` : `${right} of ${total} right on the checks. A clean run.`
   const topics = test ? topicScores(ses) : []
   const weak = topics[0]
-  const copy = async () => { try { await navigator.clipboard.writeText(mistakesText(missed.map((id) => QUESTION.get(id)!.concept))); setCopied(true) } catch { setCopied(false) } }
+  const copy = async () => { try { await navigator.clipboard.writeText(mistakesText(missed.map((id) => QUESTION.get(id)!.concept))); setCopied(true); track('mistakes_copied', { count: missed.length }) } catch { setCopied(false) } }
   return (
     <main className="result">
       {(!test || pass) && <Petals />}

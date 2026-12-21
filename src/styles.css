@@ -105,6 +105,19 @@ input[type='date'], input[type='time'], .why input, textarea { min-height: 52px;
 .more a:hover { background: var(--tint); padding-left: 14px; } .more h3 { color: var(--green); text-decoration: underline; text-underline-offset: 4px; } .more p { color: var(--muted); }
 footer { padding: 34px clamp(16px, 5vw, 64px) max(40px, env(safe-area-inset-bottom)); background: var(--green-deep); color: #e4f3ee; font-size: var(--sm); } footer p + p { margin-top: 10px; } footer a { color: #fff; }
 
+/* Login */
+.checking { min-height: 100svh; background: var(--asphalt); }
+.login { min-height: 100svh; background: var(--asphalt); } .login .stage { height: min(44svh, 460px); min-height: 330px; } .login .parked-car { transition: transform 900ms cubic-bezier(0.5, 0, 0.8, 0.4) 260ms; } .login.open .parked-car { transform: translateX(110vw); animation: none; }
+.toll { position: absolute; z-index: 1; right: clamp(-14px, 6vw, 200px); bottom: 14px; width: clamp(190px, 26vw, 270px); } .toll .arm { transform-origin: 198px 90px; transition: transform 520ms var(--ease); } .login.open .toll .arm { transform: rotate(72deg); }
+.legs.two { grid-template-columns: 1fr 1fr; margin: 0; } .legs.two span { min-height: 52px; } .legs.light { background: var(--tint); margin-top: 20px; } .legs.light span { min-height: 48px; } .legs.light input:checked + span { background: var(--green); color: #fff; }
+.entry { display: grid; gap: 6px; font-weight: 750; } .entry input { width: 100%; min-height: 54px; padding: 12px 14px 10px; border: 2px solid var(--ink); border-radius: 12px; background: #fff; color: var(--ink); font-weight: 500; }
+.with-button { position: relative; display: block; } .with-button input { padding-right: 76px; } .console .with-button .quiet { position: absolute; right: 12px; top: 5px; color: var(--green); }
+.alert { padding: 14px 16px 12px; border-radius: 12px; background: #ffe1dc; color: #7d1a0d; font-weight: 700; } .console .small { opacity: 0.92; } .console .actions .quiet { flex: none; }
+.code-box { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; justify-content: space-between; padding: 18px 20px 14px; border-radius: 12px; background: #fff; color: var(--ink); } .code-box output { font-size: clamp(1.15rem, 5vw, 1.625rem); font-weight: 850; letter-spacing: 0.02em; } .console .code-box .quiet { color: var(--green); } .sheet .code-box { padding: 12px 14px 8px; }
+.stack { display: grid; justify-items: start; gap: 2px; } .stack form, .stack > div { display: grid; gap: 14px; width: 100%; padding: 8px 0 16px; } .stack .go, .stack .danger { justify-self: start; } .field section, section.field { font-weight: 400; }
+.log li { display: grid; grid-template-columns: 86px 1fr; gap: 14px; padding: 13px 0 11px; border-bottom: 1px solid var(--line); } .log time { color: var(--muted); font-variant-numeric: tabular-nums; } .log p { overflow-wrap: anywhere; } .log .small { color: var(--muted); } .log .miss p:first-child { color: var(--red); font-weight: 700; } .log .ok p:first-child { color: var(--green); font-weight: 700; }
+.activity section > h2 { margin-bottom: 4px; } .activity a.quiet { display: inline-flex; align-items: center; }
+
 /* Daily quiz */
 .quiz, .lesson { min-height: 100svh; padding-bottom: 40px; }
 .strip { position: relative; height: clamp(150px, 24svh, 230px); overflow: hidden; background: var(--green-deep); }

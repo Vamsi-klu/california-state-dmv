@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 import { localDate } from './engine'
 
-export type Route = '' | 'quiz' | 'lesson' | 'fix' | 'result' | 'notebook' | 'numbers' | 'exam'
-const ROUTES: Route[] = ['', 'quiz', 'lesson', 'fix', 'result', 'notebook', 'numbers', 'exam']
+export type Route = '' | 'quiz' | 'lesson' | 'fix' | 'result' | 'notebook' | 'numbers' | 'exam' | 'activity'
+const ROUTES: Route[] = ['', 'quiz', 'lesson', 'fix', 'result', 'notebook', 'numbers', 'exam', 'activity']
 const read = (): Route => {
   const r = location.hash.replace(/^#\/?/, '') as Route
   return ROUTES.includes(r) ? r : ''

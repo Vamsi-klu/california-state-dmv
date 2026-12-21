@@ -1,35 +1,74 @@
 import { useEffect, useRef, useState } from 'react'
-import { exportCode, importCode } from '../lib/engine'
+import type { FormEvent } from 'react'
+import { ApiError, api, useTrack } from '../lib/account'
+import type { Account, SyncStatus } from '../lib/account'
 import type { State } from '../lib/engine'
+import { CodeBox } from '../ui/bits'
 
-interface Props { state: State; today: string; patch: (p: Partial<State>) => void; replace: (s: State) => void; reset: () => void; onClose: () => void }
+interface Props { state: State; user: Account; status: SyncStatus; today: string; patch: (p: Partial<State>) => void; reset: () => void; onLogout: (everywhere: boolean) => Promise<void>; onDeleted: () => void; onActivity: () => void; onClose: () => void }
 
-export const Settings = ({ state, today, patch, replace, reset, onClose }: Props) => {
+const STATUS: Record<SyncStatus, string> = { saved: 'All progress is saved to your account.', saving: 'Saving.', offline: 'Offline. Your progress is on this device and will be saved when you reconnect.' }
+
+export const Settings = ({ state, user, status, today, patch, reset, onLogout, onDeleted, onActivity, onClose }: Props) => {
   const ref = useRef<HTMLDialogElement>(null)
+  const track = useTrack()
+  const [panel, setPanel] = useState<'' | 'password' | 'code' | 'reset' | 'delete'>('')
   const [code, setCode] = useState('')
   const [msg, setMsg] = useState('')
-  const [sure, setSure] = useState(false)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
   useEffect(() => { if (!ref.current?.open) ref.current?.showModal() }, [])
-  const copy = async () => { try { await navigator.clipboard.writeText(exportCode(state)); setMsg('Copied. Paste it in Settings on your other device.') } catch { setCode(exportCode(state)); setMsg('Copy the code from the box.') } }
-  const load = () => { const s = importCode(code); if (s) { replace(s); setCode(''); setMsg('Progress loaded.') } else setMsg('That code does not work. Copy the whole thing and try again.') }
+  const change = (name: string, value: string, p: Partial<State>) => { patch(p); track('setting_changed', { name, value }) }
+  const run = async (f: () => Promise<void>) => { setBusy(true); setError(''); setMsg(''); try { await f() } catch (e) { setError((e as ApiError).message) } finally { setBusy(false) } }
+  const submit = (e: FormEvent<HTMLFormElement>, f: (get: (k: string) => string) => Promise<void>) => { e.preventDefault(); const d = new FormData(e.currentTarget); void run(() => f((k) => String(d.get(k) ?? ''))) }
+  const toggle = (p: typeof panel) => { setPanel((v) => (v === p ? '' : p)); setError(''); setMsg('') }
+
   return (
     <dialog ref={ref} onClose={onClose} onClick={(e) => { if (e.target === ref.current) ref.current?.close() }} aria-labelledby="settings-title">
       <div className="sheet">
         <h2 id="settings-title">Settings</h2>
-        <label className="field">Test date<input type="date" min={today} value={state.testDate ?? ''} onChange={(e) => patch({ testDate: e.target.value || undefined })} /></label>
-        <label className="switch"><input type="checkbox" checked={state.driveAhead} onChange={(e) => patch({ driveAhead: e.target.checked })} /><span>Drive ahead<small>Open the next day's quiz without waiting for tomorrow.</small></span></label>
-        <label className="switch"><input type="checkbox" checked={state.sound} onChange={(e) => patch({ sound: e.target.checked })} /><span>Sound and vibration</span></label>
-        <div className="field">Move to another device
-          <p>Progress is saved in this browser only. Copy a code here, then paste it there.</p>
-          <div className="actions"><button type="button" className="quiet" onClick={copy}>Copy my code</button></div>
-          <textarea rows={2} value={code} onChange={(e) => setCode(e.target.value)} placeholder="Paste a code" aria-label="Progress code" />
-          <button type="button" className="quiet" disabled={!code.trim()} onClick={load}>Load this code</button>
+        <label className="field">Test date<input type="date" min={today} value={state.testDate ?? ''} onChange={(e) => change('test date', e.target.value || 'none', { testDate: e.target.value || undefined })} /></label>
+        <label className="switch"><input type="checkbox" checked={state.driveAhead} onChange={(e) => change('drive ahead', e.target.checked ? 'on' : 'off', { driveAhead: e.target.checked })} /><span>Drive ahead<small>Open the next day without waiting for tomorrow.</small></span></label>
+        <label className="switch"><input type="checkbox" checked={state.sound} onChange={(e) => change('sound', e.target.checked ? 'on' : 'off', { sound: e.target.checked })} /><span>Sound and vibration</span></label>
+
+        <section className="field">
+          <h3>Signed in as {user.username}</h3>
+          <p role="status">{STATUS[status]}</p>
+          <div className="stack">
+            <button type="button" className="quiet" onClick={() => { ref.current?.close(); onActivity() }}>See your activity</button>
+            <button type="button" className="quiet" aria-expanded={panel === 'password'} onClick={() => toggle('password')}>Change password</button>
+            {panel === 'password' && (
+              <form onSubmit={(e) => submit(e, async (get) => { await api('password', { current: get('current'), next: get('next') }); setPanel(''); setMsg('Password changed. Other devices were logged out.') })}>
+                <input type="text" name="username" autoComplete="username" value={user.username} readOnly hidden />
+                <label className="entry">Current password<input name="current" type="password" autoComplete="current-password" required /></label>
+                <label className="entry">New password<input name="next" type="password" autoComplete="new-password" minLength={10} maxLength={200} required /></label>
+                <button type="submit" className="go" disabled={busy}>Save new password</button>
+              </form>
+            )}
+            <button type="button" className="quiet" aria-expanded={panel === 'code'} onClick={() => { setCode(''); toggle('code') }}>New recovery code</button>
+            {panel === 'code' && (code ? <div><p>Save this now. Your old code no longer works.</p><CodeBox code={code} /></div> : (
+              <form onSubmit={(e) => submit(e, async (get) => { setCode((await api<{ recoveryCode: string }>('code', { password: get('password') })).recoveryCode) })}>
+                <label className="entry">Your password<input name="password" type="password" autoComplete="current-password" required /></label>
+                <button type="submit" className="go" disabled={busy}>Make a new code</button>
+              </form>
+            ))}
+            <button type="button" className="quiet" disabled={busy} onClick={() => run(() => onLogout(false))}>Log out</button>
+            <button type="button" className="quiet" disabled={busy} onClick={() => run(() => onLogout(true))}>Log out on all devices</button>
+            <button type="button" className="quiet" aria-expanded={panel === 'reset'} onClick={() => toggle('reset')}>Start over</button>
+            {panel === 'reset' && <div><p>This clears your progress on every device. Your activity log stays.</p><button type="button" className="danger" onClick={() => { reset(); setPanel(''); setMsg('Everything is reset.') }}>Yes, clear all progress</button></div>}
+            <button type="button" className="quiet" aria-expanded={panel === 'delete'} onClick={() => toggle('delete')}>Delete account</button>
+            {panel === 'delete' && (
+              <form onSubmit={(e) => submit(e, async (get) => { await api('delete', { password: get('password') }); onDeleted() })}>
+                <p>This deletes your account, progress and activity log for good.</p>
+                <label className="entry">Your password<input name="password" type="password" autoComplete="current-password" required /></label>
+                <button type="submit" className="danger" disabled={busy}>Delete my account</button>
+              </form>
+            )}
+          </div>
+          {error && <p className="alert" role="alert">{error}</p>}
           {msg && <p role="status">{msg}</p>}
-        </div>
-        <div className="actions end">
-          {sure ? <button type="button" className="danger" onClick={() => { reset(); setSure(false); setMsg('Everything is reset.') }}>Yes, delete all progress</button> : <button type="button" className="quiet" onClick={() => setSure(true)}>Start over</button>}
-          <button type="button" className="go" onClick={() => ref.current?.close()}>Done</button>
-        </div>
+        </section>
+        <div className="actions end"><button type="button" className="go" onClick={() => ref.current?.close()}>Done</button></div>
       </div>
     </dialog>
   )

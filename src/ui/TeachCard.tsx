@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { CONCEPT, QUESTION } from '../data'
 import type { Visual } from '../data'
+import { useTrack } from '../lib/account'
 import { answerText } from '../lib/engine'
 import { HandbookLink, VisualView } from './bits'
 
@@ -17,6 +18,7 @@ interface Props {
 /** One rule on one card. When coaching a mistake it starts with what was picked and why that was tempting. */
 export const TeachCard = ({ id, button, onNext, missed }: Props) => {
   const [again, setAgain] = useState(0)
+  const track = useTrack()
   const rule = CONCEPT.get(id)!
   const q = missed && QUESTION.get(missed.q)
   const visual = q?.visual ?? rule.visual ?? rule.questions.find((x) => x.visual)?.visual
@@ -39,7 +41,7 @@ export const TeachCard = ({ id, button, onNext, missed }: Props) => {
       {visual && (
         <div className="visual">
           <VisualView v={visual} demo playKey={again} />
-          {moves(visual) && <button type="button" className="quiet" onClick={() => setAgain((n) => n + 1)}>Play it again</button>}
+          {moves(visual) && <button type="button" className="quiet" onClick={() => { setAgain((n) => n + 1); track('replayed', { rule: id }) }}>Play it again</button>}
         </div>
       )}
     </article>

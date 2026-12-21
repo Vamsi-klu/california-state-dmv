@@ -2,10 +2,11 @@ import { describe, expect, it } from 'vitest'
 import { CONCEPT, QUESTION, RULES } from '../src/data'
 import {
   BLOCK, DAYS, EXAM_LEN, EXAM_PASS, addDays, advance, answer, buildStudy, buildTest, currentDay, dayStatus, daysBetween, dialRight,
-  exportCode, finishSession, fitsExam, freshState, importCode, lessonQueue, load, markStudied, openingLesson, pickQuestion, pieces, readiness,
+  finishSession, fitsExam, freshState, lessonQueue, load, parseState, markStudied, openingLesson, pickQuestion, pieces, readiness,
   record, rulesForDay, solidCount, startDay, startTest, streak, studyCard, topicScores, tripDone,
 } from '../src/lib/engine'
 import type { DayNo, State } from '../src/lib/engine'
+import { mergeStates } from '../src/lib/merge'
 import { reminderFile } from '../src/lib/reminders'
 
 const rng = (seed: number) => () => { seed = (seed * 1664525 + 1013904223) % 4294967296; return seed / 4294967296 }
@@ -205,7 +206,7 @@ describe('progress from the first version', () => {
   })
   const signs = RULES.filter((r) => r.topic === 'signs').map((r) => r.id)
   it('keeps the 16 rules from the old day 1, so only the other 16 are left', () => {
-    const s = load({ getItem: () => old(signs) })
+    const s = load('k', { getItem: () => old(signs) })
     expect(s.v).toBe(2)
     expect(s.leg).toBe(32)
     expect(currentDay(s)).toBe(1)
@@ -214,7 +215,7 @@ describe('progress from the first version', () => {
     expect(openingLesson(s, '2026-12-22')).toEqual([signs[0]])
   })
   it('marks a study day done when all of it was covered, and drops an old half-finished quiz', () => {
-    const s = load({ getItem: () => old(rulesForDay(1), { session: { kind: 'day', day: 3, items: ['y-tee-1'], answers: {}, idx: 0, leg: 4 } }) })
+    const s = load('k', { getItem: () => old(rulesForDay(1), { session: { kind: 'day', day: 3, items: ['y-tee-1'], answers: {}, idx: 0, leg: 4 } }) })
     expect(s.days[1]).toMatchObject({ right: 31, total: 32 })
     expect(currentDay(s)).toBe(2)
     expect(s.session).toBeUndefined()
@@ -222,24 +223,57 @@ describe('progress from the first version', () => {
 })
 
 describe('saving', () => {
-  it('survives a move to another device, including accents and emoji', () => {
+  it('survives being saved, including accents and emoji', () => {
     const s = { ...playDay(freshState(), 1, '2026-12-22', (q) => q !== 's-stop-1'), reason: 'Día uno 🚗' }
-    expect(importCode(exportCode(s))).toEqual(s)
+    expect(parseState(JSON.stringify(s))).toEqual(s)
+    expect(parseState(JSON.parse(JSON.stringify(s)))).toEqual(s)
   })
   it('keeps a half-finished study day', () => {
     const s = markStudied(startDay(freshState(), 1, '2026-12-22'), '2026-12-22')
-    expect(load({ getItem: () => JSON.stringify(s) })).toEqual(s)
+    expect(load('k', { getItem: () => JSON.stringify(s) })).toEqual(s)
   })
   it('rejects rubbish and starts fresh from broken storage', () => {
-    expect(importCode('hello')).toBeNull()
-    expect(importCode(btoa('{"v":1}'))).toBeNull()
-    expect(load({ getItem: () => '{bad' })).toEqual(freshState())
-    expect(load({ getItem: () => null })).toEqual(freshState())
+    for (const x of ['hello', '{"v":1}', null, 7, [], { v: 9 }]) expect(parseState(x)).toBeNull()
+    expect(load('k', { getItem: () => '{bad' })).toEqual(freshState())
+    expect(load('k', { getItem: () => null })).toEqual(freshState())
   })
   it('drops a half-finished test that points at a deleted question', () => {
     const s = startTest(freshState(), '2026-12-25', 4)
     s.session!.items[0] = 'gone-1'
-    expect(load({ getItem: () => JSON.stringify(s) }).session).toBeUndefined()
+    expect(load('k', { getItem: () => JSON.stringify(s) }).session).toBeUndefined()
+  })
+})
+
+describe('two devices', () => {
+  const on = '2026-12-22'
+  it('keeps the work from both', () => {
+    const start = playDay(freshState(), 1, on, () => true, rng(1))
+    const phone = playDay(start, 2, '2026-12-23', () => true, rng(2))
+    const laptop = { ...record(start, 's-stop-h1', false, '2026-12-23', 'quiz', 'x'), testDate: '2026-12-30' }
+    for (const m of [mergeStates(phone, laptop), mergeStates(laptop, phone)]) {
+      expect(m.days[2]).toBeDefined()
+      expect(m.concepts['s-stop'].needsLesson).toBe(true)
+      expect(m.concepts['y-tee'].studied).toBe(true)
+      expect(m.testDate).toBe('2026-12-30')
+      expect(m.activeDates).toEqual([on, '2026-12-23'])
+    }
+  })
+  it('changes nothing when both are the same', () => {
+    const s = { ...studyAll(), exams: [{ on, right: 30, total: 36 }, { on, right: 30, total: 36 }] }
+    expect(mergeStates(s, structuredClone(s))).toEqual({ ...s, session: undefined })
+  })
+  it('keeps the longer of two half-finished sessions, and none for a finished day', () => {
+    const open = startDay(freshState(), 1, on, rng(1))
+    const ahead = markStudied(markStudied(open, on), on)
+    expect(mergeStates(open, ahead).session?.learned).toBe(2)
+    expect(mergeStates(ahead, open).session?.learned).toBe(2)
+    expect(mergeStates(open, playDay(freshState(), 1, on, () => true)).session).toBeUndefined()
+  })
+  it('lets "start over" win over older progress', () => {
+    const old = studyAll()
+    const reset = { ...freshState(), epoch: 1 }
+    expect(mergeStates(reset, old)).toBe(reset)
+    expect(mergeStates(old, reset)).toBe(reset)
   })
 })
 

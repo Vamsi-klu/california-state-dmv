@@ -3,12 +3,9 @@ import type { Page } from '@playwright/test'
 import { QUESTION, QUESTIONS, RULES } from '../src/data'
 import { EXAM_LEN, answerText, choicesFor, freshState, record, rulesForDay } from '../src/lib/engine'
 import type { DayNo, Session, State } from '../src/lib/engine'
-import { answerFour, answerQuestion, at, readCards } from './helpers'
+import { answerFour, answerQuestion, at, problems, readCards, saved, signIn } from './helpers'
 import { drive, driveExam, plan } from './sweep'
 
-const seed = async (page: Page, s: object) => page.addInitScript((v) => { if (!localStorage.getItem('dmv-road-trip')) localStorage.setItem('dmv-road-trip', v) }, JSON.stringify(s))
-const problems = (page: Page) => { const l: string[] = []; page.on('pageerror', (e) => l.push(e.message)); page.on('console', (m) => { if (m.type() === 'error') l.push(m.text()) }); return l }
-const saved = (page: Page): Promise<State> => page.evaluate(() => JSON.parse(localStorage.getItem('dmv-road-trip')!))
 const studied = (upTo: number, on = '2026-12-22'): State => {
   let s = freshState()
   for (let d = 1; d <= upTo; d++) {
@@ -21,6 +18,7 @@ const studySession = (ids: string[]): Session => ({ kind: 'study', day: 1, items
 
 test('study: read four rules, get tested on those four, rest, stop and come back', async ({ page }) => {
   const errors = problems(page)
+  await signIn(page)
   await page.goto('/')
   await expect(page.getByRole('heading', { level: 1, name: 'Signs, signals and lanes' })).toBeVisible()
   await page.getByRole('button', { name: 'Start day 1' }).click()
@@ -46,7 +44,7 @@ test('the last block of a study day finishes it, and tomorrow opens with coachin
   const s = freshState()
   const ids = rulesForDay(1)
   for (const id of ids.slice(0, 28)) s.concepts[id] = { seen: 1, right: 1, wrong: 0, lastRight: true, needsLesson: false, studied: true }
-  await seed(page, s)
+  await signIn(page, s)
   await page.goto('/')
   await page.getByRole('button', { name: 'Start day 1' }).click()
   await readCards(page)
@@ -89,7 +87,7 @@ const takeTest = async (page: Page, wrong: number) => {
 test('test day: 28 of 36 is not a pass, and coaching covers every mistake with what you picked', async ({ page }) => {
   const errors = problems(page)
   await page.clock.install({ time: at('2026-12-25') })
-  await seed(page, studied(3, '2026-12-24'))
+  await signIn(page, studied(3, '2026-12-24'))
   await page.goto('/')
   await expect(page.getByRole('heading', { level: 1, name: 'Practice test 1' })).toBeVisible()
   await page.getByRole('button', { name: 'Start practice test 1' }).click()
@@ -119,7 +117,7 @@ test('day 7 passes at 29 of 36 and finishes the trip', async ({ page }) => {
   await page.clock.install({ time: at('2026-12-28') })
   const s = studied(3)
   for (const d of [4, 5, 6] as DayNo[]) s.days[d] = { on: `2026-12-2${d + 1}`, right: 30, total: 36, missed: [] }
-  await seed(page, s)
+  await signIn(page, s)
   await page.goto('/')
   await page.getByRole('button', { name: 'Start final test' }).click()
   await takeTest(page, 7)
@@ -131,7 +129,7 @@ test('day 7 passes at 29 of 36 and finishes the trip', async ({ page }) => {
 
 test('a rule missed twice in coaching comes back at the end', async ({ page }) => {
   await page.clock.install({ time: at('2026-12-23') })
-  await seed(page, record(studied(1), 's-stop-1', false, '2026-12-22', 'quiz', 'With your front wheels just inside the intersection'))
+  await signIn(page, record(studied(1), 's-stop-1', false, '2026-12-22', 'quiz', 'With your front wheels just inside the intersection'))
   await page.goto('/')
   await page.getByRole('button', { name: 'Coach me on 1 mistake' }).click()
   await expect(page.locator('.picked')).toContainText('With your front wheels')
@@ -150,7 +148,7 @@ test('progress from the first version carries over', async ({ page }) => {
   const errors = problems(page)
   const signs = RULES.filter((r) => r.topic === 'signs')
   await page.clock.install({ time: at('2026-12-22') })
-  await seed(page, {
+  await signIn(page, {
     v: 1, sound: true, leg: 4, driveAhead: false, asked: {}, exams: [], activeDates: ['2026-12-21'], reason: 'Tahoe',
     days: { 1: { on: '2026-12-21', right: 15, total: 16, missed: ['s-stop-1'] } },
     concepts: Object.fromEntries(signs.map((r, i) => [r.id, { seen: 1, right: i ? 1 : 0, wrong: i ? 0 : 1, lastRight: !!i, needsLesson: !i, missedOn: i ? undefined : '2026-12-21', lastMissedQ: i ? undefined : 's-stop-1' }])),
@@ -166,7 +164,7 @@ test('progress from the first version carries over', async ({ page }) => {
 })
 
 test('the answer stays in view while the cars drive off', async ({ page }) => {
-  await seed(page, { ...freshState(), session: studySession(['y-fourway-1', 'p-hill-1']) })
+  await signIn(page, { ...freshState(), session: studySession(['y-fourway-1', 'p-hill-1']) })
   await page.goto('/#/quiz')
   for (let i = 0; i < 2; i++) {
     await answerQuestion(page, i === 0)
@@ -188,7 +186,7 @@ for (const ok of [true, false]) for (const part of [0, 1, 2]) {
     await page.emulateMedia({ reducedMotion: 'reduce' })
     const errors = problems(page)
     const mine = QUESTIONS.filter((_, i) => i % 3 === part)
-    await seed(page, { ...freshState(), sound: false, session: studySession(mine.map((q) => q.id)) })
+    await signIn(page, { ...freshState(), sound: false, session: studySession(mine.map((q) => q.id)) })
     await page.goto('/#/quiz')
     const result = await page.evaluate(drive, { steps: mine.map((q) => plan(q, ok)), ok })
     expect(result.problems).toEqual([])
@@ -198,9 +196,9 @@ for (const ok of [true, false]) for (const part of [0, 1, 2]) {
   })
 }
 
-test('home, settings, reminder, device code and number cards', async ({ page, context }) => {
-  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+test('home, settings, reminder and number cards', async ({ page }) => {
   await page.clock.install({ time: at('2026-12-22') })
+  await signIn(page)
   await page.goto('/')
   await page.getByLabel('Where you will drive first').fill('Lake Tahoe')
   await page.getByRole('button', { name: 'Save' }).click()
@@ -210,22 +208,11 @@ test('home, settings, reminder, device code and number cards', async ({ page, co
   const text = await (await file.createReadStream()).toArray().then((c) => Buffer.concat(c as Buffer[]).toString())
   expect(text.match(/BEGIN:VEVENT/g)).toHaveLength(7)
   expect(text).toContain('DTSTART:20261222T190000')
-
   await page.getByRole('button', { name: 'Settings' }).click()
   await page.getByLabel('Test date').fill('2026-12-25')
-  await page.getByRole('button', { name: 'Copy my code' }).click()
-  await expect(page.getByText(/^Copied/)).toBeVisible()
-  const code = await page.evaluate(() => navigator.clipboard.readText())
-  await page.getByRole('button', { name: 'Start over' }).click()
-  await page.getByRole('button', { name: 'Yes, delete all progress' }).click()
-  await expect(page.getByLabel('Test date')).toHaveValue('')
-  await page.getByLabel('Progress code').fill(code)
-  await page.getByRole('button', { name: 'Load this code' }).click()
-  await expect(page.getByLabel('Test date')).toHaveValue('2026-12-25')
   await page.getByRole('button', { name: 'Done' }).click()
   await expect(page.getByText('3 days away')).toBeVisible()
   await expect(page.getByText(/7 days of the plan left/)).toBeVisible()
-
   await page.goto('/#/numbers')
   await page.getByRole('button', { name: 'Fire hydrant' }).click()
   await expect(page.getByRole('button', { name: '15 feet' })).toHaveAttribute('aria-pressed', 'true')
@@ -235,8 +222,8 @@ test('no screen scrolls sideways, and lost links go home', async ({ page }) => {
   let s = studied(3, '2026-12-20')
   for (const [i, r] of RULES.entries()) if (i % 3 === 0) s = record(s, r.questions.at(-1)!.id, false, '2026-12-20', 'quiz', 'Something long enough to wrap on a small phone screen')
   s = { ...s, exams: [{ on: '2026-12-20', right: 30, total: 36 }] }
-  await seed(page, s)
-  for (const h of ['', 'notebook', 'numbers', 'exam', 'fix', 'lesson']) {
+  await signIn(page, s)
+  for (const h of ['', 'notebook', 'numbers', 'exam', 'fix', 'lesson', 'activity']) {
     await page.goto(`/#/${h}`); await page.reload()
     await expect(page.locator('main')).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), h).toBeLessThanOrEqual(0)

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { DialQ, McQ, OrderQ, Question, TapQ, VerdictQ, WheelsQ } from '../data'
+import { useTrack } from '../lib/account'
 import { choicesFor, dialRight, formatValue, shuffle, targetText } from '../lib/engine'
 import { TopCar } from './Road'
 import { SceneView } from './SceneView'
@@ -9,15 +10,17 @@ interface Props<Q = Question> {
   q: Q
   /** Set once the question has been answered. */
   result?: boolean
-  /** `given` is what was picked, in words. */
-  onAnswer: (ok: boolean, given: string) => void
+  /** `given` is what was picked, in words. `ms` is how long it took. */
+  onAnswer: (ok: boolean, given: string, ms: number) => void
 }
 
 /** Questions whose picture shows the right answer once it is locked in. */
 export const showsAnswer = (q: Question): boolean => q.kind === 'tap' || q.kind === 'wheels' || q.kind === 'order'
 
-export const QuestionCard = (p: Props) => {
-  const { q } = p
+export const QuestionCard = (props: Props) => {
+  const { q } = props
+  const shownAt = useRef(performance.now())
+  const p: Parts<Question> = { ...props, onAnswer: (ok, given) => props.onAnswer(ok, given, Math.round(performance.now() - shownAt.current)) }
   const hint = { mc: '', verdict: 'Legal or not?', dial: 'Slide to your answer', order: 'Tap the steps in order', tap: '', wheels: '' }[q.kind]
   const sceneInside = q.kind === 'tap' || q.kind === 'wheels'
   const bench = useRef<HTMLDivElement>(null)
@@ -46,9 +49,10 @@ export const QuestionCard = (p: Props) => {
   )
 }
 
+type Parts<Q> = Omit<Props<Q>, 'onAnswer'> & { onAnswer: (ok: boolean, given: string) => void }
 const mark = (done: boolean, ok: boolean, mine: boolean) => (!done ? '' : ok ? 'good' : mine ? 'bad' : 'dim')
 
-const Choices = ({ q, result, onAnswer }: Props<McQ>) => {
+const Choices = ({ q, result, onAnswer }: Parts<McQ>) => {
   const [mine, setMine] = useState<number>()
   const list = useMemo(() => shuffle(choicesFor(q)), [q])
   const done = result !== undefined
@@ -69,7 +73,7 @@ const Choices = ({ q, result, onAnswer }: Props<McQ>) => {
   )
 }
 
-const Verdict = ({ q, result, onAnswer }: Props<VerdictQ>) => {
+const Verdict = ({ q, result, onAnswer }: Parts<VerdictQ>) => {
   const [mine, setMine] = useState<boolean>()
   const done = result !== undefined
   const pick = (v: boolean) => { setMine(v); onAnswer(v === q.legal, v ? 'Legal' : 'Not legal') }
@@ -89,7 +93,7 @@ const firstValue = (q: DialQ) => {
   const mid = q.min + Math.round((q.max - q.min) / 2 / q.step) * q.step
   return Math.abs(mid - q.answer) < q.step / 2 ? mid + q.step : mid
 }
-const Dial = ({ q, result, onAnswer }: Props<DialQ>) => {
+const Dial = ({ q, result, onAnswer }: Parts<DialQ>) => {
   const [v, setV] = useState(() => firstValue(q))
   const done = result !== undefined
   const move = (n: number) => setV(Math.max(q.min, Math.min(q.max, Math.round((v + n * q.step) * 100) / 100)))
@@ -113,7 +117,7 @@ const Dial = ({ q, result, onAnswer }: Props<DialQ>) => {
   )
 }
 
-const Order = ({ q, result, onAnswer }: Props<OrderQ>) => {
+const Order = ({ q, result, onAnswer }: Parts<OrderQ>) => {
   const list = useMemo(() => {
     let l = shuffle(q.steps)
     while (l.every((x, i) => x === q.steps[i])) l = shuffle(q.steps)
@@ -143,20 +147,21 @@ const Order = ({ q, result, onAnswer }: Props<OrderQ>) => {
   )
 }
 
-const Tap = ({ q, result, onAnswer }: Props<TapQ>) => {
+const Tap = ({ q, result, onAnswer }: Parts<TapQ>) => {
   const [mine, setMine] = useState<string>()
   const [again, setAgain] = useState(0)
+  const track = useTrack()
   const done = result !== undefined
   const moves = q.scene.k === 'cross' || q.scene.k === 'round' || q.scene.k === 'hill'
   return (
     <div className="tap-scene">
       <SceneView scene={q.scene} onPick={(id) => { setMine(id); onAnswer(id === q.answer, targetText(q.scene, id)) }} picked={mine} answer={q.answer} reveal={done} playKey={again} />
-      {done && moves && <button type="button" className="quiet" onClick={() => setAgain((n) => n + 1)}>Play it again</button>}
+      {done && moves && <button type="button" className="quiet" onClick={() => { setAgain((n) => n + 1); track('replayed', { rule: q.concept }) }}>Play it again</button>}
     </div>
   )
 }
 
-const Wheels = ({ q, result, onAnswer }: Props<WheelsQ>) => {
+const Wheels = ({ q, result, onAnswer }: Parts<WheelsQ>) => {
   const [turn, setTurn] = useState(0)
   const done = result !== undefined
   const right = q.answer === 'right' ? 1 : -1

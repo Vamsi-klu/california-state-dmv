@@ -3,19 +3,25 @@ import type { ReactNode } from 'react'
 import { RULES } from '../data'
 import { DAYS, addDays, currentDay, dayStatus, daysBetween, lessonQueue, openingLesson, passed, pieces, planFor, readiness, solidCount, streak, tripDone } from '../lib/engine'
 import type { DayNo, State } from '../lib/engine'
+import { useTrack } from '../lib/account'
+import type { Account, SyncStatus } from '../lib/account'
 import type { Route } from '../lib/hooks'
 import { reminderFile } from '../lib/reminders'
 import { Gauge } from '../ui/bits'
 import { HiddenPostcard, Postcard, SideCar } from '../ui/Postcard'
 import { Settings } from './Settings'
 
-interface Props { state: State; today: string; patch: (p: Partial<State>) => void; drive: () => void; go: (r: Route) => void; replace: (s: State) => void; reset: () => void }
+interface Props {
+  state: State; user: Account; status: SyncStatus; today: string; patch: (p: Partial<State>) => void; drive: () => void; go: (r: Route) => void
+  reset: () => void; onLogout: (everywhere: boolean) => Promise<void>; onDeleted: () => void
+}
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 
 export const Home = (p: Props) => {
   const { state: s, today, patch } = p
   const [settings, setSettings] = useState(false)
+  const track = useTrack()
   const day = currentDay(s)
   const over = tripDone(s)
   const status = dayStatus(s, day, today)
@@ -43,7 +49,7 @@ export const Home = (p: Props) => {
           <header className="topbar">
             <strong>Permit Road Trip</strong>
             <nav>
-              <button type="button" onClick={() => patch({ sound: !s.sound })} aria-pressed={s.sound}>{s.sound ? 'Sound on' : 'Sound off'}</button>
+              <button type="button" onClick={() => { patch({ sound: !s.sound }); track('setting_changed', { name: 'sound', value: s.sound ? 'off' : 'on' }) }} aria-pressed={s.sound}>{s.sound ? 'Sound on' : 'Sound off'}</button>
               <button type="button" onClick={() => setSettings(true)}>Settings</button>
             </nav>
           </header>
@@ -81,7 +87,7 @@ export const Home = (p: Props) => {
         </section>
 
         <Dash state={s} today={today} run={run} openSettings={() => setSettings(true)} />
-        <Why reason={s.reason} onSave={(reason) => patch({ reason })} />
+        <Why reason={s.reason} onSave={(reason) => { patch({ reason }); track('destination_saved') }} />
         <Remind first={doneToday || over ? addDays(today, 1) : today} count={over ? 3 : 8 - day} />
 
         <section className="more">
@@ -89,15 +95,16 @@ export const Home = (p: Props) => {
           <div>
             <a href="#/notebook"><h3>Mistakes notebook</h3><p>{plural(waiting, 'rule')} to fix, and everything you know so far.</p></a>
             <a href="#/numbers"><h3>Numbers to know</h3><p>32 flip cards for speeds, distances and deadlines.</p></a>
+            <a href="#/activity"><h3>Your activity</h3><p>Every answer, page and login on your account.</p></a>
             <a href="#/exam"><h3>Practice exam</h3><p>36 exam-level questions, weighted toward your weak rules.</p></a>
           </div>
         </section>
       </main>
       <footer>
         <p>Rules come from the California Driver's Handbook, California Department of Motor Vehicles, licensed under <a href="https://creativecommons.org/licenses/by-nc/4.0/" target="_blank" rel="noreferrer">CC BY-NC 4.0</a>. Questions and explanations are rewritten for practice.</p>
-        <p>This is an independent study tool. It is not run or approved by the DMV. Your progress stays in this browser. <a href="https://www.dmv.ca.gov/portal/file/california-driver-handbook-pdf/" target="_blank" rel="noreferrer">Read the official handbook</a></p>
+        <p>This is an independent study tool. It is not run or approved by the DMV. Your progress and activity are saved to your account. <a href="https://www.dmv.ca.gov/portal/file/california-driver-handbook-pdf/" target="_blank" rel="noreferrer">Read the official handbook</a></p>
       </footer>
-      {settings && <Settings state={s} today={today} patch={patch} replace={p.replace} reset={p.reset} onClose={() => setSettings(false)} />}
+      {settings && <Settings state={s} user={p.user} status={p.status} today={today} patch={patch} reset={p.reset} onLogout={p.onLogout} onDeleted={p.onDeleted} onActivity={() => p.go('activity')} onClose={() => setSettings(false)} />}
     </>
   )
 }
@@ -108,6 +115,7 @@ const Start = ({ state: s, patch, drive, go, day, over, doneToday, fixes, waitin
   day: DayNo; over: boolean; doneToday: boolean; fixes: number; waiting: number; midDay: boolean; midExam: boolean; started: boolean; run: number
 }) => {
   const test = planFor(day).kind === 'test'
+  const track = useTrack()
   if (midExam) return (
     <div className="start"><p className="pep">You have a practice exam in progress.</p>
       <div className="actions"><button type="button" className="go big" onClick={() => go('quiz')}>Continue the exam</button><button type="button" className="quiet" onClick={() => patch({ session: undefined })}>Drop it</button></div></div>
@@ -140,7 +148,7 @@ const Start = ({ state: s, patch, drive, go, day, over, doneToday, fixes, waitin
         <div>
           <p id="leg-label">How much do you have in you right now?</p>
           <div className="legs" role="radiogroup" aria-labelledby="leg-label">
-            {LEGS.map(([n, a, b]) => <label key={n}><input type="radio" name="leg" checked={s.leg === n} onChange={() => patch({ leg: n })} /><span><b>{a}</b><small>{b}</small></span></label>)}
+            {LEGS.map(([n, a, b]) => <label key={n}><input type="radio" name="leg" checked={s.leg === n} onChange={() => { patch({ leg: n }); track('setting_changed', { name: 'session size', value: a }) }} /><span><b>{a}</b><small>{b}</small></span></label>)}
           </div>
         </div>
       )}
@@ -202,12 +210,14 @@ const Destination = ({ children, onEdit }: { children: ReactNode; onEdit: () => 
 const Remind = ({ first, count }: { first: string; count: number }) => {
   const [time, setTime] = useState('19:00')
   const [saved, setSaved] = useState(false)
+  const track = useTrack()
   const get = () => {
     const url = URL.createObjectURL(new Blob([reminderFile(first, count, time, location.origin + '/')], { type: 'text/calendar' }))
     const a = Object.assign(document.createElement('a'), { href: url, download: 'permit-road-trip.ics' })
     document.body.append(a); a.click(); a.remove()
     setTimeout(() => URL.revokeObjectURL(url), 2000)
     setSaved(true)
+    track('reminder_saved', { time })
   }
   return (
     <section className="remind">

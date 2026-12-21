@@ -1,22 +1,25 @@
 import { useState } from 'react'
 import { CONCEPT, RULES } from '../data'
 import type { Rule } from '../data'
+import { useTrack } from '../lib/account'
 import { lessonQueue } from '../lib/engine'
 import type { State } from '../lib/engine'
 import { mistakesText } from '../lib/share'
 import { Back, HandbookLink } from '../ui/bits'
 
-const Row = ({ r, extra }: { r: Rule; extra?: string }) => (
-  <details><summary>{r.title}{extra && <span>{extra}</span>}</summary><p>{r.rule}</p><p><strong>Remember:</strong> {r.hook}</p><HandbookLink page={r.page} /></details>
-)
+const Row = ({ r, extra }: { r: Rule; extra?: string }) => {
+  const track = useTrack()
+  return <details onToggle={(e) => { if (e.currentTarget.open) track('rule_opened', { rule: r.id }) }}><summary>{r.title}{extra && <span>{extra}</span>}</summary><p>{r.rule}</p><p><strong>Remember:</strong> {r.hook}</p><HandbookLink page={r.page} /></details>
+}
 
 export const Notebook = ({ state, today, onFix, onHome }: { state: State; today: string; onFix: () => void; onHome: () => void }) => {
   const [copied, setCopied] = useState(false)
+  const track = useTrack()
   const broken = lessonQueue(state, today, true).map((id) => CONCEPT.get(id)!)
   const back = RULES.filter((r) => state.concepts[r.id]?.dueOn && !state.concepts[r.id].needsLesson)
   const solid = RULES.filter((r) => { const c = state.concepts[r.id]; return c?.lastRight && !c.dueOn })
   const fresh = RULES.filter((r) => !state.concepts[r.id]?.seen)
-  const copy = async () => { try { await navigator.clipboard.writeText(mistakesText(broken.map((r) => r.id))); setCopied(true) } catch { setCopied(false) } }
+  const copy = async () => { try { await navigator.clipboard.writeText(mistakesText(broken.map((r) => r.id))); setCopied(true); track('mistakes_copied', { count: broken.length }) } catch { setCopied(false) } }
   return (
     <main className="page">
       <Back onClick={onHome} />

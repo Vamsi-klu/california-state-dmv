@@ -1,8 +1,10 @@
+import { randomUUID } from 'node:crypto'
 import type { Page } from '@playwright/test'
-import { expect } from '@playwright/test'
+import { expect, test } from '@playwright/test'
 import { QUESTION } from '../src/data'
 import type { Question } from '../src/data'
 import { choicesFor } from '../src/lib/engine'
+import type { State } from '../src/lib/engine'
 
 export const currentQuestion = async (page: Page): Promise<Question> => QUESTION.get((await page.locator('[data-q]').getAttribute('data-q'))!)!
 
@@ -51,3 +53,22 @@ export const answerFour = async (page: Page, right: (i: number) => boolean) => {
   return missed
 }
 export const at = (iso: string) => new Date(`${iso}T18:00:00-08:00`)
+
+export const PASSWORD = 'orange tractor seventeen'
+export const newName = () => `t${randomUUID().slice(0, 12)}`
+
+/** Each test visits from its own address, so the sign-up limit does not mix them up. Only the local server listens to this. */
+export const ownAddress = (page: Page) => page.context().setExtraHTTPHeaders({ 'x-test-ip': randomUUID() })
+
+/** Makes an account without going through the form, with this progress in it. */
+export const signIn = async (page: Page, state?: object) => {
+  await ownAddress(page)
+  const base = test.info().project.use.baseURL!
+  const username = newName()
+  const r = await page.context().request.post(`${base}/api/signup`, { data: { username, password: PASSWORD, state }, headers: { origin: base } })
+  expect(r.status(), await r.text()).toBe(201)
+  return username
+}
+/** Progress as this browser has it now. */
+export const saved = (page: Page): Promise<State> => page.evaluate(() => { const { id } = JSON.parse(localStorage.getItem('trip:who')!); return JSON.parse(localStorage.getItem(`trip:${id}:state`)!) })
+export const problems = (page: Page) => { const l: string[] = []; page.on('pageerror', (e) => l.push(e.message)); page.on('console', (m) => { if (m.type() === 'error') l.push(m.text()) }); return l }

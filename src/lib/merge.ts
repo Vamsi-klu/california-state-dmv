@@ -1,0 +1,34 @@
+import type { ConceptState, State } from './engine'
+
+/** Combines progress from two devices so that neither one's work is lost. Settings come from `mine`. */
+export const mergeStates = (mine: State, theirs: State): State => {
+  /* "Start over" beats anything saved before it. */
+  const a = mine.epoch ?? 0
+  const b = theirs.epoch ?? 0
+  if (a !== b) return a > b ? mine : theirs
+
+  const concepts: Record<string, ConceptState> = { ...theirs.concepts }
+  for (const [id, c] of Object.entries(mine.concepts)) {
+    const o = theirs.concepts[id]
+    concepts[id] = !o ? c : { ...(o.seen > c.seen ? o : c), studied: c.studied || o.studied, tested: c.tested || o.tested }
+  }
+  const asked = { ...theirs.asked }
+  for (const [id, n] of Object.entries(mine.asked)) asked[id] = Math.max(n, asked[id] ?? 0)
+
+  const days = { ...theirs.days, ...mine.days }
+  const key = (e: State['exams'][number]) => `${e.on}|${e.right}|${e.total}`
+  const exams = [...mine.exams]
+  const left = mine.exams.map(key)
+  for (const e of theirs.exams) { const i = left.indexOf(key(e)); if (i >= 0) left.splice(i, 1); else exams.push(e) }
+  exams.sort((x, y) => x.on.localeCompare(y.on))
+
+  const size = (s?: State['session']) => (s ? Object.keys(s.answers).length + (s.learned ?? 0) : -1)
+  const open = [mine.session, theirs.session?.day ? theirs.session : undefined].filter((s) => s && !(s.day && days[s.day]))
+  const session = open.sort((x, y) => size(y) - size(x))[0]
+
+  return {
+    ...mine, concepts, asked, days, exams, session,
+    testDate: mine.testDate ?? theirs.testDate, reason: mine.reason ?? theirs.reason,
+    activeDates: [...new Set([...mine.activeDates, ...theirs.activeDates])].sort(),
+  }
+}
