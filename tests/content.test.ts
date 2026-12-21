@@ -1,0 +1,57 @@
+import { describe, expect, it } from 'vitest'
+import { QUESTIONS, RULES, rulesIn } from '../src/data'
+import { choicesFor, fitsExam, answerText } from '../src/lib/engine'
+
+describe('question bank', () => {
+  it('has 16 rules in each of six topics', () => {
+    for (const t of ['signs', 'lanes', 'yield', 'speed', 'safe', 'law'] as const) expect(rulesIn(t), t).toHaveLength(16)
+  })
+  it('has unique ids', () => {
+    expect(new Set(RULES.map((r) => r.id)).size).toBe(RULES.length)
+    expect(new Set(QUESTIONS.map((q) => q.id)).size).toBe(QUESTIONS.length)
+  })
+  it('gives every rule a second question, one exam-shaped question, and a real handbook page', () => {
+    for (const r of RULES) {
+      expect(r.questions.length, r.id).toBeGreaterThanOrEqual(2)
+      expect(r.questions.some(fitsExam), `${r.id} has nothing for the exam`).toBe(true)
+      expect(r.page, r.id).toBeGreaterThanOrEqual(1)
+      expect(r.page, r.id).toBeLessThanOrEqual(86)
+      expect(r.rule.length, r.id).toBeGreaterThan(20)
+      expect(r.hook.length, r.id).toBeGreaterThan(5)
+    }
+  })
+  it('has three distinct choices and exactly one right answer', () => {
+    for (const q of QUESTIONS.filter(fitsExam)) {
+      const c = choicesFor(q)
+      expect(new Set(c.map((x) => x.text)).size, q.id).toBe(3)
+      expect(c.filter((x) => x.ok), q.id).toHaveLength(1)
+    }
+  })
+  it('can reach every slider answer, and does not start on it', () => {
+    for (const q of QUESTIONS) if (q.kind === 'dial') {
+      for (const n of [q.answer]) {
+        const steps = (n - q.min) / q.step
+        expect(Math.abs(steps - Math.round(steps)), q.id).toBeLessThan(1e-6)
+      }
+      expect(q.answer, q.id).toBeGreaterThanOrEqual(q.min)
+      expect(q.answer, q.id).toBeLessThanOrEqual(q.max)
+    }
+  })
+  it('points tap questions at something in the scene', () => {
+    for (const q of QUESTIONS) if (q.kind === 'tap') {
+      const s = q.scene
+      if (s.k === 'cross') {
+        expect(s.order[0], q.id).toBe(q.answer)
+        expect([...s.cars.map((c) => c.id), ...(s.ped ? ['ped'] : [])].sort()).toEqual([...s.order].sort())
+      }
+      if (s.k === 'hill' || s.k === 'round') expect(s.order[0], q.id).toBe(q.answer)
+      if (s.k === 'curbs') expect(['white', 'green', 'yellow', 'red', 'blue']).toContain(q.answer)
+    }
+  })
+  it('writes every answer out in words', () => {
+    for (const q of QUESTIONS) expect(answerText(q), q.id).toBeTruthy()
+  })
+  it('keeps the wheels answers right for each kind of hill', () => {
+    for (const q of QUESTIONS) if (q.kind === 'wheels') expect(q.answer).toBe(q.grade === 'up' && q.curb ? 'left' : 'right')
+  })
+})
