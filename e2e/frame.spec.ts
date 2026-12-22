@@ -1,0 +1,132 @@
+import { expect, test } from '@playwright/test'
+import type { Page } from '@playwright/test'
+import { freshState } from '../src/lib/engine'
+import { testDrill } from '../src/lib/bank'
+import { answerQuestion, bank, saved, signIn } from './helpers'
+
+/* What holds the screens together: missing files, leaving, and asking before something is closed. */
+
+const met = () => ({ ...freshState(), sound: false, met: true })
+/** The file of the drive, as the build names it and as the dev server does. */
+const driveFile = (u: URL) => /\/(assets\/Drive-[^/]*\.js|src\/screens\/Drive\.tsx)$/.test(u.pathname)
+const start = (page: Page) => page.getByRole('button', { name: 'Meet your instructor' })
+const question = (page: Page) => page.locator('[data-q], .teach').first()
+const next = (page: Page) => page.locator('.feedback .go').click()
+/** Taps in the first moment after a new card count as strays, see useFresh. Wait for that to pass before pressing a button beside it. */
+const settled = (page: Page) => expect(page.locator('.fresh')).toHaveCount(0)
+const calm = (page: Page) => page.getByRole('heading', { level: 1, name: 'This page did not load' })
+const halfDone = () => ({ ...met(), drill: { ...testDrill(bank, freshState(), 1), marks: [true, true, false, true, true], given: ['a', 'b', 'c', 'd', 'e'] } })
+
+test('an old tab after a new release loads itself again, but only once', async ({ page }) => {
+  await signIn(page, met())
+  let pages = 0
+  page.on('request', (r) => { if (r.isNavigationRequest()) pages++ })
+  await page.route(driveFile, (r) => r.fulfill({ status: 404, contentType: 'text/plain', body: 'gone' }))
+  await page.goto('/')
+  await start(page).click()
+  await expect(calm(page)).toBeVisible()
+  await expect(page.getByRole('alert')).toHaveText('Check your connection, then reload. Your progress is saved.')
+  expect(pages).toBe(2)
+  await page.unroute(driveFile)
+  await page.getByRole('button', { name: 'Reload' }).click()
+  await expect(question(page)).toBeVisible()
+})
+
+test('without a connection a missing screen says so, and home still works', async ({ page, context }) => {
+  await signIn(page, met())
+  await page.route(driveFile, (r) => r.abort())
+  await page.goto('/')
+  await start(page).waitFor()
+  await context.setOffline(true)
+  await start(page).click()
+  await expect(calm(page)).toBeVisible()
+  await page.getByRole('button', { name: 'Home' }).click()
+  await expect(start(page)).toBeVisible()
+  await context.setOffline(false)
+  await page.unroute(driveFile)
+  await start(page).click()
+  await expect(question(page)).toBeVisible()
+})
+
+test('asks before another practice closes the open one', async ({ page }) => {
+  await signIn(page, halfDone())
+  await page.goto('/#/topics')
+  const most = page.getByRole('button', { name: 'Most asked' }), asks = page.getByRole('dialog', { name: 'Test 1 is still open' })
+  await most.click()
+  await expect(asks).toContainText('You answered 5 of 36. Starting something new closes it. Your answers still count.')
+  await page.keyboard.press('Escape')
+  await expect(asks).toHaveCount(0)
+  await expect(most).toBeFocused()
+  expect((await saved(page)).drill!.key).toBe('test-1')
+  await most.click()
+  await page.getByRole('button', { name: 'Go on with Test 1' }).click()
+  await expect(page.locator('.strip-top')).toContainText('Test 1, 6 of 36')
+  await settled(page)
+  await page.getByRole('button', { name: 'Leave' }).click()
+  await most.click()
+  await page.getByRole('button', { name: 'Start the new one' }).click()
+  await expect(page.locator('.strip-top')).toContainText('Most asked, 1 of')
+  expect((await saved(page)).drill).toMatchObject({ name: 'Most asked', marks: [] })
+  /* Nothing answered yet, so nothing is lost and nobody is asked. */
+  await settled(page)
+  await page.getByRole('button', { name: 'Leave' }).click()
+  await page.getByRole('button', { name: 'Surprise mix' }).click()
+  await expect(page.locator('.strip-top')).toContainText('Surprise mix, 1 of')
+})
+
+test('the back button does not reopen what was left', async ({ page }) => {
+  await signIn(page, halfDone())
+  await page.goto('/')
+  await start(page).click()
+  await question(page).waitFor()
+  await settled(page)
+  await page.getByRole('button', { name: 'Stop' }).click()
+  await expect(start(page)).toBeVisible()
+  await page.goBack()
+  await expect(page).toHaveURL(/#\/$|\/$/)
+  await expect(page.locator('.home')).toBeVisible()
+  await page.goto('/#/topics')
+  await page.getByRole('button', { name: 'Keep going' }).click()
+  await question(page).waitFor()
+  await settled(page)
+  await page.getByRole('button', { name: 'Leave' }).click()
+  await page.goBack()
+  await expect(page).toHaveURL(/#\/topics$/)
+})
+
+test('logging out keeps answers that could not be sent', async ({ page }) => {
+  await signIn(page, met())
+  await page.route('**/api/learn*', (r) => r.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"Something went wrong."}' }))
+  await page.goto('/#/topics')
+  await page.getByRole('button', { name: 'Most asked' }).click()
+  await question(page).waitFor()
+  await settled(page)
+  await answerQuestion(page, true)
+  await settled(page)
+  await next(page)
+  await page.goto('/#/')
+  await page.getByRole('button', { name: 'Settings' }).click()
+  await page.getByRole('button', { name: 'Log out', exact: true }).click()
+  await expect(page.getByRole('alert')).toContainText('some progress is not saved yet')
+  await page.unroute('**/api/learn*')
+  await page.getByRole('button', { name: 'Log out', exact: true }).click()
+  await expect(page.getByText('You are logged out.')).toBeVisible()
+})
+
+test('a slow or failing server is not a blank page', async ({ page }) => {
+  let go = () => {}
+  const wait = new Promise<void>((f) => { go = f })
+  await page.route('**/api/me', async (r) => { await wait; await r.continue() })
+  await page.goto('/')
+  await expect(page.getByRole('status')).toHaveText('Loading')
+  go()
+  await expect(page.getByRole('button', { name: 'Log in' }).last()).toBeVisible()
+  await signIn(page, met())
+  await page.route('**/api/bank*', (r) => r.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"Something went wrong. Try again in a minute."}' }))
+  await page.goto('/#/dashboard')
+  await page.reload()
+  await expect(page.getByRole('alert')).toContainText('The questions did not load.')
+  await page.unroute('**/api/bank*')
+  await page.getByRole('button', { name: 'Try again' }).click()
+  await expect(page.getByText('No forecast yet')).toBeVisible()
+})

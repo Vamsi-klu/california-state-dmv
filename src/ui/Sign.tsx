@@ -1,19 +1,19 @@
 import type { ReactNode } from 'react'
 import type { SignId } from '../data'
 
-const Y = '#ffc72c'
-const K = '#17201d'
-const R = '#c8321f'
-const W = '#ffffff'
+export const Y = '#ffc72c'
+export const K = '#17201d'
+export const R = '#c8321f'
+export const W = '#ffffff'
 
-const Diamond = ({ fill = Y, children }: { fill?: string; children?: ReactNode }) => (
+export const Diamond = ({ fill = Y, children }: { fill?: string; children?: ReactNode }) => (
   <>
     <rect x="38" y="38" width="124" height="124" rx="10" transform="rotate(45 100 100)" fill={fill} />
     <rect x="44" y="44" width="112" height="112" rx="7" transform="rotate(45 100 100)" fill="none" stroke={K} strokeWidth="3.5" />
     {children}
   </>
 )
-const NoCircle = ({ children }: { children: ReactNode }) => (
+export const NoCircle = ({ children }: { children: ReactNode }) => (
   <>
     <rect x="16" y="16" width="168" height="168" rx="12" fill={W} stroke={K} strokeWidth="3" />
     {children}
@@ -21,17 +21,17 @@ const NoCircle = ({ children }: { children: ReactNode }) => (
     <path d="M54 54 146 146" stroke={R} strokeWidth="13" />
   </>
 )
-const head = (x: number, y: number, deg: number, s = 1) => (
+export const head = (x: number, y: number, deg: number, s = 1) => (
   <path d="M0 -15 13 8 -13 8Z" fill={K} transform={`translate(${x} ${y}) rotate(${deg}) scale(${s})`} />
 )
-const txt = { fontFamily: 'inherit', fontWeight: 800, textAnchor: 'middle' as const }
+export const txt = { fontFamily: 'inherit', fontWeight: 800, textAnchor: 'middle' as const }
 const oct = Array.from({ length: 8 }, (_, i) => {
   const a = ((22.5 + 45 * i) * Math.PI) / 180
   return [Math.cos(a), Math.sin(a)]
 })
-const octagon = (r: number) => oct.map(([x, y]) => `${100 + r * x},${100 + r * y}`).join(' ')
+export const octagon = (r: number) => oct.map(([x, y]) => `${100 + r * x},${100 + r * y}`).join(' ')
 
-const ART: Record<SignId, ReactNode> = {
+export const SIGN_ART: Record<SignId, ReactNode> = {
   stop: (
     <>
       <polygon points={octagon(92)} fill={W} stroke={K} strokeWidth="1" />
@@ -209,5 +209,5 @@ const ALT: Record<SignId, string> = {
 }
 
 export const Sign = ({ id }: { id: SignId }) => (
-  <svg viewBox="0 0 200 200" role="img" aria-label={ALT[id]} className="art art-sign">{ART[id]}</svg>
+  <svg viewBox="0 0 200 200" role="img" aria-label={ALT[id]} className="art art-sign">{SIGN_ART[id]}</svg>
 )

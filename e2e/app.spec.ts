@@ -180,6 +180,28 @@ test('the answer stays in view while the cars drive off', async ({ page }) => {
   }
 })
 
+test('on a small iPhone "Next" is in reach after every kind of question', async ({ page }) => {
+  const ids = ['y-truck-1', 'p-hill-1', 'd-skid-1', 's-stop-1', 'y-tee-1']
+  await signIn(page, { ...freshState(), sound: false, session: studySession(ids) })
+  for (const [width, height] of [[393, 659], [375, 548]]) {
+    await page.setViewportSize({ width, height })
+    await page.goto('/#/quiz')
+    for (const id of width === 393 ? ids.slice(0, 3) : ids.slice(3)) {
+      await expect(page.locator(`[data-q="${id}"]`)).toBeVisible()
+      await answerQuestion(page, false)
+      const go = page.locator('.feedback .go')
+      await expect(go).toBeInViewport({ ratio: 1 })
+      /* Scrolled down, all of the explanation can be read, and the button is still there. */
+      await expect(async () => {
+        await page.evaluate(() => scrollTo({ top: 9999, behavior: 'instant' }))
+        await expect(page.locator('.feedback .handbook')).toBeInViewport({ ratio: 1, timeout: 500 })
+      }).toPass()
+      await expect(go).toBeInViewport({ ratio: 1 })
+      await go.click()
+    }
+  }
+})
+
 /* Every question in the bank, answered right and wrong in the real page, in parts that run side by side. */
 for (const ok of [true, false]) for (const part of [0, 1, 2]) {
   test(`every question works when answered ${ok ? 'right' : 'wrong'}, part ${part + 1}`, async ({ page }) => {

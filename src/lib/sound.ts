@@ -20,7 +20,7 @@ export const play = (what: 'right' | 'wrong' | 'rest' | 'finish', run = 0) => {
   if (!on) return
   try {
     ctx ??= new AudioContext()
-    void ctx.resume()
+    ctx.resume().catch(() => { /* no sound device */ })
     if (what === 'right') { const up = Math.min(run, 6) * 40; note(520 + up, 0, 0.14); note(780 + up, 0.09, 0.22) }
     if (what === 'wrong') { note(220, 0, 0.2, 'sine', 0.14); note(174, 0.12, 0.28, 'sine', 0.14) }
     if (what === 'rest') [392, 523, 659].forEach((f, i) => note(f, i * 0.1, 0.25))

@@ -3,6 +3,7 @@ import type { Question } from '../data'
 import { useTrack } from '../lib/account'
 import { LESSON_CAP } from '../lib/engine'
 import type { ConceptState } from '../lib/engine'
+import type { How } from '../lib/signals'
 import { buzz, play } from '../lib/sound'
 import { Back, Petals } from '../ui/bits'
 import { Feedback } from '../ui/Feedback'
@@ -14,7 +15,7 @@ interface Props {
   ids: string[]
   concepts: Record<string, ConceptState>
   pick: (concept: string) => Question
-  onProve: (qid: string, ok: boolean, given: string, ms: number) => void
+  onProve: (qid: string, ok: boolean, given: string, ms: number, how: How) => void
   done: { label: string; go: () => void }
   /** Starts another round when more mistakes are waiting. */
   onMore: () => void
@@ -29,6 +30,7 @@ export const Lesson = ({ ids, concepts, pick, onProve, done, onMore, onLeave }: 
   const [total] = useState(cards.length)
   const [q, setQ] = useState<Question>()
   const [result, setResult] = useState<boolean>()
+  const [given, setGiven] = useState('')
   const [fixed, setFixed] = useState(0)
   const [givenUp, setGivenUp] = useState(0)
   const now = cards[0]
@@ -73,8 +75,8 @@ export const Lesson = ({ ids, concepts, pick, onProve, done, onMore, onLeave }: 
         ? <TeachCard key={`${now.id}-${now.tries}`} id={now.id} missed={now.missed} button="Got it, test me" onNext={() => { setQ(pick(now.id)); window.scrollTo(0, 0) }} />
         : (
           <>
-            <QuestionCard key={`${q.id}-${now.tries}`} q={q} result={result} onAnswer={(ok, given, ms) => { play(ok ? 'right' : 'wrong'); buzz(ok); setResult(ok); onProve(q.id, ok, given, ms) }} />
-            {result !== undefined && <Feedback q={q} ok={result} note={result ? 'Fixed.' : now.tries < 2 ? 'We will come back to this one in a minute.' : 'This one waits for your next coaching session.'} next="Next" onNext={next} />}
+            <QuestionCard key={`${q.id}-${now.tries}`} q={q} result={result} onAnswer={(ok, given, ms, how) => { play(ok ? 'right' : 'wrong'); buzz(ok); setResult(ok); setGiven(given); onProve(q.id, ok, given, ms, how) }} />
+            {result !== undefined && <Feedback q={q} ok={result} given={given} note={result ? 'Fixed.' : now.tries < 2 ? 'We will come back to this one in a minute.' : 'This one waits for your next coaching session.'} next="Next" onNext={next} />}
           </>
         )}
       {!q && done.label !== 'Back home' && <button type="button" className="quiet skip" onClick={() => { track('coaching_skipped'); done.go() }}>Skip coaching for now</button>}

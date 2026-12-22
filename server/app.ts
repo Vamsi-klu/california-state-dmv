@@ -1,6 +1,7 @@
-import { getDb } from './db.js'
+import { getDb, together } from './db.js'
 import { cleanEvent } from './events.js'
 import { checkPassword, hashPassword, newRecoveryCode, newToken, passwordProblem, recoveryKey, sameText, scramble, sha256, usernameProblem, wasteTime } from './security.js'
+import { COLUMNS, SAVE_SIGNALS, cleanSeen, cleanSignals, toSignal } from './signals.js'
 
 const COOKIE = '__Host-trip'
 const SESSION_DAYS = 60
@@ -8,6 +9,16 @@ const MAX_BODY = 400_000
 const MAX_STATE = 250_000
 const MAX_EVENTS = 200
 const EVENTS_PER_DAY = 10_000
+const MAX_MODEL = 220_000
+/** Room for a full batch of answers next to the largest models. Only for people who are signed in. */
+const MAX_LEARN = 600_000
+const MAX_SIGNALS = 100
+const SIGNALS_PER_DAY = 5_000
+/** Answers from other browsers handed over at once, and answers from before there were signals. */
+const CATCH_UP = 300
+const OLD_ANSWERS = 3_000
+/** Answers shown one by one on the dashboard. */
+const LATEST = 60
 
 interface User { id: string; username: string; password_hash: string; recovery_hash: string; state: unknown; state_rev: number }
 class Stop extends Error { constructor(readonly status: number, readonly code: string, message: string, readonly extra: object = {}) { super(message) } }
@@ -33,11 +44,11 @@ const checkOrigin = (req: Request) => {
   if (from !== host) throw new Stop(403, 'origin', 'This request did not come from the app.')
 }
 
-const readBody = async (req: Request): Promise<Record<string, unknown>> => {
+const readBody = async (req: Request, max = MAX_BODY): Promise<Record<string, unknown>> => {
   if (!req.headers.get('content-type')?.startsWith('application/json')) throw new Stop(415, 'type', 'Send JSON.')
-  if (Number(req.headers.get('content-length') ?? 0) > MAX_BODY) throw new Stop(413, 'size', 'That is too much data.')
+  if (Number(req.headers.get('content-length') ?? 0) > max) throw new Stop(413, 'size', 'That is too much data.')
   const text = await req.text()
-  if (text.length > MAX_BODY) throw new Stop(413, 'size', 'That is too much data.')
+  if (text.length > max) throw new Stop(413, 'size', 'That is too much data.')
   try {
     const v = JSON.parse(text)
     if (v && typeof v === 'object' && !Array.isArray(v)) return v
@@ -45,12 +56,14 @@ const readBody = async (req: Request): Promise<Record<string, unknown>> => {
   throw new Stop(400, 'json', 'That request could not be read.')
 }
 const text = (v: unknown): string => (typeof v === 'string' ? v : '')
+/** JSON that Postgres can store. It has no way to keep a zero byte or half of an emoji. */
+const toJson = (v: unknown): string => JSON.stringify(v).replace(/(?<!\\)((?:\\\\)*)\\u(?:0000|d[89a-f][0-9a-f]{2})/g, '$1')
 
 const readState = (v: unknown): string | null => {
   if (v === undefined || v === null) return null
   const s = v as { v?: unknown; concepts?: unknown }
   if (typeof v !== 'object' || Array.isArray(v) || typeof s.v !== 'number' || typeof s.concepts !== 'object') throw new Stop(400, 'state', 'That progress could not be read.')
-  const out = JSON.stringify(v).replace(/\\u0000/g, '')
+  const out = toJson(v)
   if (out.length > MAX_STATE) throw new Stop(413, 'size', 'That is too much data.')
   return out
 }
@@ -79,6 +92,9 @@ const openSession = async (userId: string): Promise<string> => {
 
 const view = (u: Pick<User, 'id' | 'username' | 'state' | 'state_rev'>) => ({ user: { id: u.id, username: u.username }, state: u.state ?? null, rev: u.state_rev })
 
+/** The cookie belongs to the whole browser. A page that is still open from before someone else logged in must not act for them, so pages say whose they are. */
+const otherUser = (req: Request, id: string): boolean => { const page = req.headers.get('x-user'); return !!page && page !== id }
+
 /** The signed-in user, and a fresh cookie once a day so regular users stay signed in. */
 const requireUser = async (req: Request): Promise<{ user: User; tokenHash: string; headers: Record<string, string> }> => {
   const token = readCookie(req)
@@ -88,6 +104,7 @@ const requireUser = async (req: Request): Promise<{ user: User; tokenHash: strin
     `select u.*, s.last_seen < now() - interval '1 day' as stale from sessions s join users u on u.id = s.user_id where s.token_hash = $1 and s.expires_at > now()`, [tokenHash])
   const user = rows[0]
   if (!user) throw new Stop(401, 'signed_out', 'Log in to continue.', { clear: true })
+  if (otherUser(req, user.id)) throw new Stop(401, 'other_user', 'Someone else is logged in here now. Log in again to go on.')
   if (!user.stale) return { user, tokenHash, headers: {} }
   await getDb().query(`update sessions set last_seen = now(), expires_at = now() + make_interval(days => $2) where token_hash = $1`, [tokenHash, SESSION_DAYS])
   return { user, tokenHash, headers: { 'set-cookie': cookie(token, SESSION_DAYS) } }
@@ -163,6 +180,8 @@ const logout: Action = async (req) => {
   const b = await readBody(req)
   const token = readCookie(req)
   if (token) {
+    const { rows: [now] } = await getDb().query<{ user_id: string }>('select user_id from sessions where token_hash = $1', [sha256(token)])
+    if (now && otherUser(req, now.user_id)) return reply(200, { ok: true })
     const { rows } = await getDb().query<{ user_id: string }>('delete from sessions where token_hash = $1 returning user_id', [sha256(token)])
     if (rows[0]) {
       if (b.everywhere === true) await getDb().query('delete from sessions where user_id = $1', [rows[0].user_id])
@@ -229,8 +248,122 @@ const sync: Action = async (req) => {
   return reply(409, { ...view(now.rows[0]), code: 'newer' }, headers)
 }
 
+/** The question bank. A browser that already has this version is told so instead of getting it again. */
+const bank: Action = async (req) => {
+  const { headers } = await requireUser(req)
+  const { rows: [meta] } = await getDb().query<{ version: string }>('select version from bank_meta')
+  if (!meta) throw new Stop(503, 'empty', 'The questions are not ready yet. Try again in a minute.')
+  if (new URL(req.url).searchParams.get('have') === meta.version) return reply(200, { version: meta.version, same: true }, headers)
+  const { rows: [all] } = await getDb().query<{ bank: unknown }>(
+    `select jsonb_build_object(
+       'version', (select version from bank_meta),
+       'topics', (select jsonb_agg(jsonb_build_object('id', id, 'name', name, 'blurb', blurb) order by sort) from bank_topics),
+       'facts', (select jsonb_agg(jsonb_strip_nulls(jsonb_build_object('id', f.id, 'topic', f.topic_id, 'say', f.say, 'from', to_jsonb(f.asked_in), 'see', f.see, 'note', f.note, 'extra', nullif(f.extra, false),
+          'questions', (select jsonb_agg(q.body order by q.sort) from bank_questions q where q.fact_id = f.id))) order by f.sort) from bank_facts f)
+     ) as bank`)
+  return reply(200, all.bank, headers)
+}
+
+/* ---------- What the instructor learns from ---------- */
+
+interface Model { version: string; answers: number; seen: Record<string, number>; data: string }
+const readModel = (v: unknown): Model | null => {
+  if (v === undefined || v === null) return null
+  const m = v as { version?: unknown; answers?: unknown; seen?: unknown; data?: unknown }
+  if (typeof v !== 'object' || typeof m.version !== 'string' || !/^[\w.:-]{1,64}$/.test(m.version) || !Number.isInteger(m.answers) || (m.answers as number) < 0 || (m.answers as number) > 10_000_000 || m.data === undefined || m.data === null)
+    throw new Stop(400, 'model', 'That model could not be read.')
+  const data = toJson(m.data)
+  if (data.length > MAX_MODEL) throw new Stop(413, 'size', 'That is too much data.')
+  return { version: m.version, answers: m.answers as number, seen: cleanSeen(m.seen), data }
+}
+const readEpoch = (v: unknown): number => { const n = Number(v); return Number.isInteger(n) && n > 0 && n <= 1_000_000 ? n : 0 }
+/** When the learner last erased everything, in the form a browser hands back. */
+const erasedAt = (since: Date | string | null | undefined): string | null => (since ? new Date(since).toISOString() : null)
+
+/**
+ * Saves measured answers and the latest models, then hands over every answer that this browser says it does not know. One trip does both.
+ * A browser that has not heard of the last erase may still hold what was erased, so nothing it sends is saved until it knows.
+ */
+const learn: Action = async (req) => {
+  const { user, headers } = await requireUser(req)
+  const b = await readBody(req, MAX_LEARN)
+  const epoch = readEpoch(b.epoch)
+  const rows = cleanSignals(b.signals, MAX_SIGNALS)
+  const model = readModel(b.model)
+  const db = getDb()
+  const { rows: [kept] } = await db.query<{ since: Date | string | null }>('select since from learner_models where user_id = $1', [user.id])
+  if (!kept) await db.query('insert into learner_models (user_id) values ($1) on conflict do nothing', [user.id])
+  const since = erasedAt(kept?.since)
+  if (since === (text(b.since) || null)) {
+    if (rows.length) {
+      const { rows: [today] } = await db.query<{ n: number }>(`select count(*)::int as n from answer_signals where user_id = $1 and received_at > now() - interval '1 day'`, [user.id])
+      if (today.n < SIGNALS_PER_DAY) await db.query(SAVE_SIGNALS, [user.id, JSON.stringify(rows), since])
+    }
+    /* Models that learned from fewer answers never replace better ones. */
+    if (model) await db.query(
+      `insert into learner_models as m (user_id, epoch, version, answers, seen, data) values ($1, $2, $3, $4, $5::jsonb, $6::jsonb)
+       on conflict (user_id) do update set epoch = excluded.epoch, version = excluded.version, answers = excluded.answers, seen = excluded.seen, data = excluded.data, updated_at = now()
+       where (excluded.epoch, excluded.answers) >= (m.epoch, m.answers) and m.since is not distinct from $7::timestamptz`, [user.id, epoch, model.version, model.answers, JSON.stringify(model.seen), model.data, since])
+  }
+  /* A browser whose models are not loaded has no use for them yet. */
+  if (b.seen === null) return reply(200, { signals: [], more: false, since, now: Date.now() }, headers)
+  /* Oldest first, and always in number order within one visit, so "highest number known" stays true when it takes several trips. */
+  const { rows: missing } = await db.query(
+    `select ${COLUMNS.join(', ')} from (
+       select a.*, max(a.at) over (partition by a.visit order by a.seq) as turn from answer_signals a left join jsonb_each_text($3::jsonb) k on k.key = a.visit::text
+       where a.user_id = $1 and a.epoch = $2 and a.seq > coalesce(k.value::int, 0)
+     ) x order by turn, visit, seq limit ${CATCH_UP + 1}`, [user.id, epoch, JSON.stringify(cleanSeen(b.seen))])
+  return reply(200, { signals: missing.slice(0, CATCH_UP).map(toSignal), more: missing.length > CATCH_UP, since, now: Date.now() }, headers)
+}
+
+/** The saved models, for a browser that has none. With `old=1` also the latest answers, and the answers from before signals were kept. */
+const learned: Action = async (req) => {
+  const { user, headers } = await requireUser(req)
+  const q = new URL(req.url).searchParams, epoch = readEpoch(q.get('epoch'))
+  const db = getDb()
+  const { rows: [m] } = await db.query<{ epoch: number; version: string; answers: number; seen: unknown; data: unknown; since: Date | string | null; updated_at: Date | string }>(
+    'select epoch, version, answers, seen, data, since, updated_at from learner_models where user_id = $1', [user.id])
+  const body: Record<string, unknown> = {
+    model: m && m.data !== null && m.epoch === epoch ? { version: m.version, answers: m.answers, seen: m.seen, data: m.data, at: new Date(m.updated_at).toISOString() } : null,
+    since: erasedAt(m?.since), now: Date.now(),
+  }
+  if (q.get('old') === '1') {
+    /* Log entries with `signal` have a measured answer of their own. */
+    const { rows } = await db.query<{ at: Date | string; data: Record<string, unknown> }>(
+      `select at, data from (
+         select e.at, e.id, e.data from events e where e.user_id = $1 and e.type = 'answer' and e.data ? 'q' and e.data ? 'ok' and not e.data ? 'signal'
+           and e.at > coalesce((select max(r.at) from events r where r.user_id = $1 and r.type = 'progress_reset'), '-infinity')
+           and e.at > coalesce((select l.since from learner_models l where l.user_id = $1), '-infinity')
+         order by e.at desc, e.id desc limit ${OLD_ANSWERS}
+       ) x order by at, id`, [user.id])
+    const { rows: latest } = await db.query(`select ${COLUMNS.join(', ')} from answer_signals where user_id = $1 and epoch = $2 order by at desc, visit, seq desc limit ${LATEST}`, [user.id, epoch])
+    body.recent = latest.map(toSignal)
+    body.old = rows.map(({ at, data: d }) => ({ at: new Date(at).toISOString(), q: d.q, rule: d.rule, ok: d.ok, ms: d.ms, where: d.where }))
+  }
+  return reply(200, body, headers)
+}
+
+/** Erases every measured answer and the models. The activity log stays. */
+const forget: Action = async (req) => {
+  const { user, headers } = await requireUser(req)
+  await readBody(req)
+  /* First the date, which waits for answers that are being saved this moment and keeps out later ones. Then everything that is there. */
+  const since = await together(async (db) => {
+    const { rows: [m] } = await db.query<{ since: Date | string }>(
+      `insert into learner_models (user_id, since) values ($1, date_trunc('milliseconds', clock_timestamp()))
+       on conflict (user_id) do update set version = '', answers = 0, seen = '{}'::jsonb, data = null, since = date_trunc('milliseconds', clock_timestamp()), updated_at = now() returning since`, [user.id])
+    await db.query('delete from answer_signals where user_id = $1', [user.id])
+    return erasedAt(m.since)
+  })
+  await log(user.id, 'signals_erased')
+  return reply(200, { ok: true, since, now: Date.now() }, headers)
+}
+
 const ACCOUNT = ['signed_up', 'logged_in', 'login_failed', 'logged_out', 'logged_out_everywhere', 'password_changed', 'password_reset', 'recovery_code_made']
-const PRACTICE = ['answer', 'card_read', 'day_started', 'day_finished', 'exam_started', 'exam_finished', 'coaching_started', 'coaching_finished', 'coaching_skipped', 'rest_stop', 'left_early']
+const PRACTICE = ['answer', 'card_read', 'day_started', 'day_finished', 'exam_started', 'exam_finished', 'coaching_started', 'coaching_finished', 'coaching_skipped', 'rest_stop', 'left_early', 'drill_started', 'drill_finished', 'drive_started', 'drive_finished']
+
+/** A time exactly as Postgres keeps it. JavaScript cuts it to milliseconds, and a page that starts at a cut time repeats or skips rows. */
+const exact = (column: string) => `to_char(${column} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`
 
 const activity: Action = async (req) => {
   const { user, headers } = await requireUser(req)
@@ -238,13 +371,12 @@ const activity: Action = async (req) => {
   const show = q.get('show')
   const before = q.get('before')?.match(/^(\d{4}-\d\d-\d\dT[\d:.]+Z)_(\d{1,18})$/)
   const types = show === 'practice' ? PRACTICE : show === 'account' ? ACCOUNT : null
-  const { rows } = await getDb().query<{ id: string; at: Date | string; type: string; data: unknown }>(
-    `select id::text as id, at, type, data from events
+  const { rows } = await getDb().query<{ id: string; at: Date | string; mark: string; type: string; data: unknown }>(
+    `select id::text as id, at, ${exact('at')} as mark, type, data from events
      where user_id = $1 and ($2::text[] is null or type = any($2)) and ($3::timestamptz is null or (events.at, events.id) < ($3::timestamptz, $4::bigint))
      order by events.at desc, events.id desc limit 51`, [user.id, types, before?.[1] ?? null, before?.[2] ?? 0])
-  const page = rows.slice(0, 50).map((r) => ({ ...r, at: new Date(r.at).toISOString() }))
-  const last = page[page.length - 1]
-  const body: Record<string, unknown> = { events: page, next: rows.length > 50 ? `${last.at}_${last.id}` : null }
+  const page = rows.slice(0, 50), last = page[page.length - 1]
+  const body: Record<string, unknown> = { events: page.map(({ id, at, type, data }) => ({ id, at: new Date(at).toISOString(), type, data })), next: rows.length > 50 ? `${last.mark}_${last.id}` : null }
   if (!before) {
     const s = await getDb().query(
       `select count(*)::int as events, count(*) filter (where type = 'answer')::int as answers, count(*) filter (where type = 'answer' and data->>'ok' = 'true')::int as right,
@@ -257,8 +389,8 @@ const activity: Action = async (req) => {
 
 const cell = (v: unknown) => {
   let s = v === null || v === undefined ? '' : String(v)
-  /* Keeps spreadsheets from running a cell as a formula. */
-  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`
+  /* Keeps spreadsheets from running a cell as a formula. Real numbers are safe, also below zero. */
+  if (typeof v !== 'number' && /^[=+\-@\t\r]/.test(s)) s = `'${s}`
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
 }
 const download: Action = async (req) => {
@@ -267,16 +399,37 @@ const download: Action = async (req) => {
   const cols = ['q', 'rule', 'ok', 'given', 'where', 'ms', 'day', 'right', 'total']
   const lines = [['time', 'what', ...cols, 'other'].join(',')]
   for (const r of rows) {
-    const rest = Object.fromEntries(Object.entries(r.data).filter(([k]) => !cols.includes(k)))
+    const rest = Object.fromEntries(Object.entries(r.data).filter(([k]) => !cols.includes(k) && k !== 'signal'))
     lines.push([new Date(r.at).toISOString(), r.type, ...cols.map((c) => r.data[c]), Object.keys(rest).length ? JSON.stringify(rest) : ''].map(cell).join(','))
   }
   return new Response(lines.join('\r\n') + '\r\n', { headers: { ...headers, 'content-type': 'text/csv; charset=utf-8', 'cache-control': 'no-store', 'content-disposition': 'attachment; filename="permit-activity.csv"' } })
 }
 
+/** Every measured answer as a spreadsheet. Sent page by page, because Vercel limits a reply that is sent in one piece. */
+const signals: Action = async (req) => {
+  const { user, headers } = await requireUser(req)
+  const db = getDb()
+  const cols = ['at', ...COLUMNS.filter((c) => c !== 'at'), 'received_at']
+  const page = async (after?: Record<string, unknown>) => (await db.query(
+    `select ${cols.join(', ')}, ${exact('at')} as mark from answer_signals where user_id = $1 and ($2::timestamptz is null or (at, visit, seq) > ($2::timestamptz, $3::uuid, $4::integer)) order by at, visit, seq limit 1000`,
+    [user.id, after?.mark ?? null, after?.visit ?? null, after?.seq ?? null])).rows
+  const show = (v: unknown) => cell(v instanceof Date ? v.toISOString() : v && typeof v === 'object' ? JSON.stringify(v) : v)
+  let rows = await page()
+  const body = new ReadableStream<Uint8Array>({
+    start: (c) => c.enqueue(new TextEncoder().encode(`${cols.join(',')}\r\n`)),
+    pull: async (c) => {
+      if (!rows.length) { c.close(); return }
+      c.enqueue(new TextEncoder().encode(rows.map((r) => `${cols.map((k) => show(r[k])).join(',')}\r\n`).join('')))
+      rows = rows.length < 1000 ? [] : await page(rows[rows.length - 1])
+    },
+  })
+  return new Response(body, { headers: { ...headers, 'content-type': 'text/csv; charset=utf-8', 'cache-control': 'no-store', 'content-disposition': 'attachment; filename="permit-signals.csv"' } })
+}
+
 const health: Action = async () => { await getDb().query('select 1 from users limit 1'); return reply(200, { ok: true }) }
 
-const GET: Record<string, Action> = { me, activity, download, health }
-const POST: Record<string, Action> = { signup, login, recover, logout, password: changePassword, code: newCode, delete: deleteAccount, sync }
+const GET: Record<string, Action> = { me, activity, download, bank, learn: learned, signals, health }
+const POST: Record<string, Action> = { signup, login, recover, logout, password: changePassword, code: newCode, delete: deleteAccount, sync, learn, forget }
 
 export const handle = async (req: Request): Promise<Response> => {
   const name = new URL(req.url).pathname.replace(/^\/api\//, '').replace(/\/$/, '')

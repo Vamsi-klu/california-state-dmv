@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { CONCEPT, QUESTION, RULES } from '../src/data'
 import {
-  BLOCK, DAYS, EXAM_LEN, EXAM_PASS, addDays, advance, answer, buildStudy, buildTest, currentDay, dayStatus, daysBetween, dialRight,
-  finishSession, fitsExam, freshState, lessonQueue, load, parseState, markStudied, openingLesson, pickQuestion, pieces, readiness,
+  BLOCK, DAYS, EXAM_LEN, EXAM_PASS, addDays, advance, answer, bestTest, buildStudy, buildTest, currentDay, dayStatus, daysBetween, dialRight,
+  finishSession, fitsExam, freshState, lessonQueue, load, parseState, markStudied, openingLesson, passedTest, pickQuestion, pieces, readiness,
   record, rulesForDay, solidCount, startDay, startTest, streak, studyCard, topicScores, tripDone,
 } from '../src/lib/engine'
 import type { DayNo, State } from '../src/lib/engine'
@@ -196,6 +196,21 @@ describe('a whole week', () => {
     expect(readiness(s)).toBe('building')
     expect(readiness({ ...s, exams: [{ on: 'x', right: 30, total: 36 }] })).toBe('close')
     expect(readiness({ ...s, exams: [{ on: 'x', right: 34, total: 36 }, { on: 'y', right: 35, total: 36 }] })).toBe('ready')
+  })
+  it('counts the practice exam, the tests of the plan and the 20 tests alike', () => {
+    const s = freshState(), done = (right: number, on = '2026-12-22') => ({ on, right, total: 36 })
+    expect([bestTest(s), passedTest(s)]).toEqual([undefined, false])
+    expect([bestTest({ ...s, runs: { 3: done(30) } }), passedTest({ ...s, runs: { 3: done(30) } })]).toEqual([30 / 36, true])
+    expect([bestTest({ ...s, exams: [done(31)], runs: { 3: done(20), 9: done(25) } }), passedTest({ ...s, exams: [done(31)] })]).toEqual([31 / 36, true])
+    expect(passedTest({ ...s, exams: [done(28)], runs: { 3: done(28) } })).toBe(false)
+    /* A worse run later does not take the best score away. */
+    expect([bestTest({ ...s, runs: { 3: { ...done(20), best: 33 } } }), passedTest({ ...s, runs: { 3: { ...done(20), best: 33 } } })]).toEqual([33 / 36, true])
+    /* A first try with nothing right is still a score. */
+    expect(bestTest({ ...s, runs: { 3: done(0) } })).toBe(0)
+    const all = studyAll()
+    expect(readiness({ ...all, exams: [], runs: { 3: done(30) } })).toBe('close')
+    expect(readiness({ ...all, exams: [done(34, '2026-12-24')], runs: { 3: done(20, '2026-12-23'), 9: done(35, '2026-12-25') } })).toBe('ready')
+    expect(readiness({ ...all, exams: [done(34, '2026-12-23')], runs: { 9: done(35, '2026-12-24'), 3: done(20, '2026-12-25') } })).toBe('close')
   })
 })
 

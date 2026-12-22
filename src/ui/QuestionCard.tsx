@@ -1,17 +1,20 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import type { DialQ, McQ, OrderQ, Question, TapQ, VerdictQ, WheelsQ } from '../data'
+import { useContext, useEffect, useMemo, useRef, useState } from 'react'
+import type { DialQ, McQ, OrderQ, PickQ, Question, TapQ, VerdictQ, WheelsQ } from '../data'
 import { useTrack } from '../lib/account'
-import { choicesFor, dialRight, formatValue, shuffle, targetText } from '../lib/engine'
+import { choicesFor, dialRight, formatValue, shuffle, targetText, visualText } from '../lib/engine'
+import { AnsweredContext, useWatch } from '../lib/signals'
+import type { OnAnswer } from '../lib/signals'
 import { TopCar } from './Road'
 import { SceneView } from './SceneView'
 import { VisualView } from './bits'
+import { useFresh, useReadFirst } from './fresh'
 
 interface Props<Q = Question> {
   q: Q
   /** Set once the question has been answered. */
   result?: boolean
-  /** `given` is what was picked, in words. `ms` is how long it took. */
-  onAnswer: (ok: boolean, given: string, ms: number) => void
+  /** `given` is what was picked, in words. `ms` is how long it took, and `how` is what happened on the way there. */
+  onAnswer: OnAnswer
 }
 
 /** Questions whose picture shows the right answer once it is locked in. */
@@ -20,18 +23,25 @@ export const showsAnswer = (q: Question): boolean => q.kind === 'tap' || q.kind 
 export const QuestionCard = (props: Props) => {
   const { q } = props
   const shownAt = useRef(performance.now())
-  const p: Parts<Question> = { ...props, onAnswer: (ok, given) => props.onAnswer(ok, given, Math.round(performance.now() - shownAt.current)) }
-  const hint = { mc: '', verdict: 'Legal or not?', dial: 'Slide to your answer', order: 'Tap the steps in order', tap: '', wheels: '' }[q.kind]
+  const card = useRef<HTMLDivElement>(null)
+  /* Before useWatch, so it stops a stray tap before that hears of it. */
+  const fresh = useFresh()
+  const heading = useReadFirst()
+  const watch = useWatch(card, props.result === undefined)
+  const p: Parts<Question> = { ...props, onAnswer: (ok, given) => props.onAnswer(ok, given, Math.round(performance.now() - shownAt.current), watch.take()), onChange: () => watch.change() }
+  const hint = { mc: '', verdict: 'Legal or not?', dial: 'Slide to your answer', order: 'Tap the steps in order', tap: '', wheels: '', pick: '' }[q.kind]
   const sceneInside = q.kind === 'tap' || q.kind === 'wheels'
   const bench = useRef<HTMLDivElement>(null)
   /* For scenes and steps the answer plays out in the picture, so bring the picture to the top. */
   const shows = showsAnswer(q)
   const answered = p.result !== undefined
   useEffect(() => { if (answered && shows) bench.current?.scrollIntoView({ block: 'start' }) }, [answered, shows])
+  const moveOn = useContext(AnsweredContext)
+  useEffect(() => (answered ? moveOn : undefined), [answered, moveOn])
   return (
-    <div className={`question kind-${q.kind}`} data-q={q.id}>
+    <div className={`question kind-${q.kind} ${fresh}`} data-q={q.id} ref={card}>
       <div className="board">
-        <h1 id="question-text">{q.q}</h1>
+        <h1 id="question-text" ref={heading} tabIndex={-1}>{q.q}</h1>
         {hint && <p>{hint}</p>}
       </div>
       <div className="workbench" ref={bench}>
@@ -43,32 +53,52 @@ export const QuestionCard = (props: Props) => {
           {q.kind === 'order' && <Order {...p} q={q} />}
           {q.kind === 'tap' && <Tap {...p} q={q} />}
           {q.kind === 'wheels' && <Wheels {...p} q={q} />}
+          {q.kind === 'pick' && <Pick {...p} q={q} />}
         </div>
       </div>
     </div>
   )
 }
 
-type Parts<Q> = Omit<Props<Q>, 'onAnswer'> & { onAnswer: (ok: boolean, given: string) => void }
+type Parts<Q> = Omit<Props<Q>, 'onAnswer'> & { onAnswer: (ok: boolean, given: string) => void; /** The learner took back or swapped an answer. */ onChange: () => void }
 const mark = (done: boolean, ok: boolean, mine: boolean) => (!done ? '' : ok ? 'good' : mine ? 'bad' : 'dim')
+
+/** The number keys pick an answer. */
+const useNumberKeys = (count: number, pick: (i: number) => void) => {
+  const latest = useRef(pick)
+  latest.current = pick
+  useEffect(() => {
+    const f = (e: KeyboardEvent) => { const n = Number(e.key) - 1; if (n >= 0 && n < count && !e.metaKey && !e.ctrlKey) latest.current(n) }
+    addEventListener('keydown', f)
+    return () => removeEventListener('keydown', f)
+  }, [count])
+}
 
 const Choices = ({ q, result, onAnswer }: Parts<McQ>) => {
   const [mine, setMine] = useState<number>()
   const list = useMemo(() => shuffle(choicesFor(q)), [q])
   const done = result !== undefined
   const pick = (i: number) => { if (done) return; setMine(i); onAnswer(list[i].ok, list[i].text) }
-  const latest = useRef(pick)
-  latest.current = pick
-  useEffect(() => {
-    const f = (e: KeyboardEvent) => { const n = Number(e.key) - 1; if (n >= 0 && n < 3 && !e.metaKey && !e.ctrlKey) latest.current(n) }
-    addEventListener('keydown', f)
-    return () => removeEventListener('keydown', f)
-  }, [])
+  useNumberKeys(3, pick)
   return (
     <div className="plates" role="group" aria-labelledby="question-text">
       {list.map((c, i) => (
         <button key={c.text} type="button" className={`plate ${mark(done, c.ok, mine === i)}`} disabled={done} onClick={() => pick(i)}>{c.text}</button>
       ))}
+    </div>
+  )
+}
+
+/** Four pictures, one of them right. */
+const Pick = ({ q, result, onAnswer }: Parts<PickQ>) => {
+  const [mine, setMine] = useState<number>()
+  const list = useMemo(() => shuffle(q.options.map((v, i) => ({ v, ok: i === 0 }))), [q])
+  const done = result !== undefined
+  const pick = (i: number) => { if (done) return; setMine(i); onAnswer(list[i].ok, visualText(list[i].v)) }
+  useNumberKeys(list.length, pick)
+  return (
+    <div className="picks" role="group" aria-labelledby="question-text">
+      {list.map((o, i) => <button key={i} type="button" data-option={'id' in o.v ? o.v.id : ''} className={`plate ${mark(done, o.ok, mine === i)}`} disabled={done} onClick={() => pick(i)}><VisualView v={o.v} /></button>)}
     </div>
   )
 }
@@ -93,14 +123,19 @@ const firstValue = (q: DialQ) => {
   const mid = q.min + Math.round((q.max - q.min) / 2 / q.step) * q.step
   return Math.abs(mid - q.answer) < q.step / 2 ? mid + q.step : mid
 }
-const Dial = ({ q, result, onAnswer }: Parts<DialQ>) => {
+const Dial = ({ q, result, onAnswer, onChange }: Parts<DialQ>) => {
   const [v, setV] = useState(() => firstValue(q))
   const done = result !== undefined
-  const move = (n: number) => setV(Math.max(q.min, Math.min(q.max, Math.round((v + n * q.step) * 100) / 100)))
+  const way = useRef(0)
+  /* Turning back counts as a change of mind. */
+  const set = (n: number) => { const w = Math.sign(n - v); if (w && way.current && w !== way.current) onChange(); if (w) way.current = w; setV(n) }
+  const move = (n: number) => set(Math.max(q.min, Math.min(q.max, Math.round((v + n * q.step) * 100) / 100)))
   const shown = done ? q.answer : v
   const [num, unit] = q.unit === '%' ? [formatValue(shown, '%'), ''] : [shown.toLocaleString('en-US'), q.unit]
   return (
-    <div className={`dial ${done ? (result ? 'good' : 'bad') : ''}`}>
+    <div className={`dial ${done ? 'good' : ''}`}>
+      {/* From here on the sign shows the right number, which after a miss is not the one picked. */}
+      {done && !result && <p className="answer-tag">Right answer</p>}
       <div className={q.unit === 'mph' ? 'limit-sign' : 'distance-sign'}>
         {q.unit === 'mph' && <span>Speed limit</span>}
         <output>{num}</output>
@@ -109,7 +144,7 @@ const Dial = ({ q, result, onAnswer }: Parts<DialQ>) => {
       <div className="slider">
         <button type="button" aria-label="Less" disabled={done || v <= q.min} onClick={() => move(-1)}>−</button>
         <input type="range" min={q.min} max={q.max} step={q.step} value={shown} disabled={done} aria-labelledby="question-text" aria-valuetext={formatValue(shown, q.unit)}
-          onChange={(e) => setV(Number(e.target.value))} style={{ ['--fill' as string]: `${((shown - q.min) / (q.max - q.min)) * 100}%` }} />
+          onChange={(e) => set(Number(e.target.value))} style={{ ['--fill' as string]: `${((shown - q.min) / (q.max - q.min)) * 100}%` }} />
         <button type="button" aria-label="More" disabled={done || v >= q.max} onClick={() => move(1)}>+</button>
       </div>
       {!done && <button type="button" className="go" onClick={() => onAnswer(dialRight(q, v), formatValue(v, q.unit))}>Lock in {formatValue(v, q.unit)}</button>}
@@ -117,7 +152,7 @@ const Dial = ({ q, result, onAnswer }: Parts<DialQ>) => {
   )
 }
 
-const Order = ({ q, result, onAnswer }: Parts<OrderQ>) => {
+const Order = ({ q, result, onAnswer, onChange }: Parts<OrderQ>) => {
   const list = useMemo(() => {
     let l = shuffle(q.steps)
     while (l.every((x, i) => x === q.steps[i])) l = shuffle(q.steps)
@@ -125,17 +160,18 @@ const Order = ({ q, result, onAnswer }: Parts<OrderQ>) => {
   }, [q])
   const [picked, setPicked] = useState<string[]>([])
   const done = result !== undefined
-  const toggle = (s: string) => setPicked((p) => (p.includes(s) ? p.filter((x) => x !== s) : [...p, s]))
+  const toggle = (s: string) => { if (picked.includes(s)) { onChange(); setPicked(picked.filter((x) => x !== s)) } else setPicked([...picked, s]) }
   const rows = done ? q.steps : list
   return (
     <div className="order">
+      {done && !result && <h2>The right order</h2>}
       <ol className="plates">
         {rows.map((s) => {
           const at = picked.indexOf(s)
           const right = q.steps.indexOf(s)
           return (
             <li key={s}>
-              <button type="button" disabled={done} aria-pressed={at >= 0} className={`plate step ${done ? (at === right || result ? 'good' : 'bad') : at >= 0 ? 'chosen' : ''}`} onClick={() => toggle(s)}>
+              <button type="button" disabled={done} aria-pressed={at >= 0} className={`plate step ${done ? (at === right || result ? 'good' : 'moved') : at >= 0 ? 'chosen' : ''}`} onClick={() => toggle(s)}>
                 <b aria-hidden={at < 0 && !done}>{done ? right + 1 : at >= 0 ? at + 1 : ''}</b>{s}
               </button>
             </li>
@@ -161,15 +197,15 @@ const Tap = ({ q, result, onAnswer }: Parts<TapQ>) => {
   )
 }
 
-const Wheels = ({ q, result, onAnswer }: Parts<WheelsQ>) => {
+const Wheels = ({ q, result, onAnswer, onChange }: Parts<WheelsQ>) => {
   const [turn, setTurn] = useState(0)
   const done = result !== undefined
   const right = q.answer === 'right' ? 1 : -1
   const shown = done ? right : turn
   const up = q.grade === 'up'
-  const say = ['Left', 'Straight', 'Right'][turn + 1]
+  const say = ['Left', 'Straight', 'Right'][shown + 1]
   /* After answering, the car rolls the way it would with the brakes off and the wheels set correctly. */
-  const roll = !done ? '' : up ? (q.curb ? 'translate(9px,14px) rotate(5deg)' : 'translate(30px,34px) rotate(-14deg)') : 'translate(9px,-14px) rotate(6deg)'
+  const roll = !done ? '' : up ? (q.curb ? 'translate(9px,14px) rotate(5deg)' : 'translate(30px,34px) rotate(-14deg)') : q.curb ? 'translate(9px,-14px) rotate(6deg)' : 'translate(30px,-34px) rotate(14deg)'
   return (
     <div className="wheels">
       <svg viewBox="0 0 320 250" className="art art-scene" role="img" aria-label={`Car parked ${up ? 'uphill' : 'downhill'} ${q.curb ? 'beside a curb' : 'with no curb'}. Wheels ${say.toLowerCase()}.`}>
@@ -194,7 +230,7 @@ const Wheels = ({ q, result, onAnswer }: Parts<WheelsQ>) => {
       </svg>
       <div className="slider">
         <span>Left</span>
-        <input type="range" min={-1} max={1} step={1} value={shown} disabled={done} aria-labelledby="question-text" aria-valuetext={say} onChange={(e) => setTurn(Number(e.target.value))} style={{ ['--fill' as string]: `${(shown + 1) * 50}%` }} />
+        <input type="range" min={-1} max={1} step={1} value={shown} disabled={done} aria-labelledby="question-text" aria-valuetext={say} onChange={(e) => { if (turn) onChange(); setTurn(Number(e.target.value)) }} style={{ ['--fill' as string]: `${(shown + 1) * 50}%` }} />
         <span>Right</span>
       </div>
       {!done && <button type="button" className="go" disabled={turn === 0} onClick={() => onAnswer(turn === right, `Wheels ${say.toLowerCase()}`)}>{turn === 0 ? 'Turn the wheels first' : `Park with wheels ${say.toLowerCase()}`}</button>}

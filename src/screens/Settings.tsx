@@ -7,7 +7,7 @@ import { CodeBox } from '../ui/bits'
 
 interface Props { state: State; user: Account; status: SyncStatus; today: string; patch: (p: Partial<State>) => void; reset: () => void; onLogout: (everywhere: boolean) => Promise<void>; onDeleted: () => void; onActivity: () => void; onClose: () => void }
 
-const STATUS: Record<SyncStatus, string> = { saved: 'All progress is saved to your account.', saving: 'Saving.', offline: 'Offline. Your progress is on this device and will be saved when you reconnect.' }
+const STATUS: Record<SyncStatus, string> = { saved: 'All progress is saved to your account.', saving: 'Saving.', offline: 'Offline. Your progress is on this device and will be saved when you reconnect.', failed: 'Not saved yet. Your progress is on this device, and the app tries again soon.' }
 
 export const Settings = ({ state, user, status, today, patch, reset, onLogout, onDeleted, onActivity, onClose }: Props) => {
   const ref = useRef<HTMLDialogElement>(null)

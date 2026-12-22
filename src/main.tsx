@@ -3,8 +3,11 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './App'
 import './styles.css'
+import { Safe } from './ui/Safe'
 
 const root = createRoot(document.getElementById('root')!)
 if (import.meta.env.DEV && location.hash === '#/gallery') {
   void import('./dev/Gallery').then(({ Gallery }) => root.render(<Gallery />))
-} else root.render(<StrictMode><App /></StrictMode>)
+} else if (import.meta.env.DEV && location.hash === '#/dashboard-demo') {
+  void import('./dev/DashboardDemo').then(({ DashboardDemo }) => root.render(<DashboardDemo />))
+} else root.render(<StrictMode><Safe onHome={() => history.replaceState(null, '', '#/')}><App /></Safe></StrictMode>)

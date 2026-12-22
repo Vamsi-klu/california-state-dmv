@@ -11,11 +11,22 @@ export interface SignedIn { user: Account; state: unknown; rev: number; recovery
 export class ApiError extends Error {
   constructor(readonly status: number, message: string, readonly body: Record<string, unknown> = {}) { super(message) }
 }
+let speaker: string | null = null
+/**
+ * Whose page this is. Every request says so, because the login cookie belongs to the whole browser:
+ * after someone else logs in in another tab, the server must not mix this page's answers into their account.
+ */
+export const speakFor = (id: string | null) => { speaker = id }
+/** A request that gets no answer for this long is given up, so the next one can go. */
+const PATIENCE = 20_000
+
 export const api = async <T,>(path: string, body?: unknown, keepalive = false): Promise<T> => {
   let res: Response
+  /* Safari before version 16 has no such timer and just waits. */
+  const who: Record<string, string> = speaker ? { 'x-user': speaker } : {}, signal = AbortSignal.timeout?.(PATIENCE)
   try {
-    res = await fetch(`/api/${path}`, body === undefined ? { cache: 'no-store' } : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), keepalive })
-  } catch { throw new ApiError(0, 'You seem to be offline. Check your connection and try again.') }
+    res = await fetch(`/api/${path}`, body === undefined ? { cache: 'no-store', headers: who, signal } : { method: 'POST', headers: { 'content-type': 'application/json', ...who }, body: JSON.stringify(body), keepalive, signal })
+  } catch (e) { throw new ApiError(0, (e as Error).name === 'TimeoutError' ? 'The site takes too long to answer. Try again in a minute.' : 'You seem to be offline. Check your connection and try again.') }
   const json = await res.json().catch(() => null) as Record<string, unknown> | null
   // Our own server always answers in JSON. Anything else came from Vercel in front of it, for example its bot check. That passes, so it counts as busy.
   if (!json) throw new ApiError(503, 'The site is busy. Try again in a minute.')
@@ -29,15 +40,39 @@ const WHO = 'trip:who'
 /** Progress from before there were accounts. */
 export const GUEST = 'dmv-road-trip'
 
-const read = (k: string): string | null => { try { return localStorage.getItem(k) } catch { return null } }
-const write = (k: string, v: string | null) => { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v) } catch { /* storage is off: this visit still works */ } }
-const keys = (id: string) => ({ state: `trip:${id}:state`, rev: `trip:${id}:rev`, dirty: `trip:${id}:dirty`, events: `trip:${id}:events` })
+/** What the browser refused to store, because storage is off or full. It lasts for this visit, long enough to reach the server. */
+const memory = new Map<string, string>()
+export const read = (k: string): string | null => { const m = memory.get(k); if (m !== undefined) return m; try { return localStorage.getItem(k) } catch { return null } }
+export const write = (k: string, v: string | null) => {
+  memory.delete(k)
+  try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v) } catch {
+    if (v !== null) memory.set(k, v)
+    /* An older version left behind would look like the latest one after a reload. */
+    try { localStorage.removeItem(k) } catch { /* storage is off */ }
+  }
+}
+/** Everything stored whose name starts like this. */
+export const names = (start: string): string[] => {
+  let all: string[] = []
+  try { all = Object.keys(localStorage) } catch { /* storage is off */ }
+  return [...new Set([...all, ...memory.keys()])].filter((k) => k.startsWith(start))
+}
+/** The progress stored under this name, or a fresh start. Goes through `read`, so it also finds what the browser refused to store. */
+export const saved = (k: string): State => load(k, { getItem: read })
+export const keys = (id: string) => ({
+  state: `trip:${id}:state`, rev: `trip:${id}:rev`, dirty: `trip:${id}:dirty`, events: `trip:${id}:events`,
+  /* The instructor: what it learned, and answers still to be sent, a list for each time the app was opened. */
+  mind: `trip:${id}:mind`, signals: `trip:${id}:signals:`,
+})
 
 export const remembered = (): Account | null => {
   try { const v = JSON.parse(read(WHO) ?? 'null'); return v && typeof v.id === 'string' && typeof v.username === 'string' ? v : null } catch { return null }
 }
 export const remember = (a: Account | null) => write(WHO, a && JSON.stringify({ id: a.id, username: a.username }))
-export const forgetDevice = (id: string) => { for (const k of Object.values(keys(id))) write(k, null); remember(null) }
+/** Where the questions from the 20 tests are kept, so practice works offline. */
+export const BANK_KEY = 'trip:bank'
+/** After logging out nothing stays in this browser. */
+export const forgetDevice = (id: string) => { for (const k of [...names(`trip:${id}:`), BANK_KEY]) write(k, null); remember(null) }
 
 export const guestProgress = (): State | null => {
   const s = parseState(read(GUEST))
@@ -71,7 +106,9 @@ const readQueue = (k: string): Queued[] => { try { const v = JSON.parse(read(k) 
 
 /* ---------- Progress that follows the account ---------- */
 
-export type SyncStatus = 'saved' | 'saving' | 'offline'
+/** `failed`: the server had a problem. The app tries again by itself. */
+export type SyncStatus = 'saved' | 'saving' | 'offline' | 'failed'
+const trouble = (e: unknown): SyncStatus => ((e as ApiError).status === 0 ? 'offline' : 'failed')
 type Update = State | ((s: State) => State)
 
 /**
@@ -80,7 +117,12 @@ type Update = State | ((s: State) => State)
  */
 export const useAccountState = (user: Account, onSignedOut: () => void) => {
   const k = keys(user.id)
-  const [state, set] = useState<State>(() => load(k.state))
+  const [state, set] = useState<State>(() => {
+    speakFor(user.id)
+    /* Nothing is saved here, so there is nothing to send either. What the server has comes with the first reply. */
+    if (read(k.state) === null) write(k.dirty, null)
+    return saved(k.state)
+  })
   const [status, setStatus] = useState<SyncStatus>('saved')
   const latest = useRef(state)
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
@@ -121,7 +163,7 @@ export const useAccountState = (user: Account, onSignedOut: () => void) => {
         const theirs = parseState(err.body.state)
         adopt(theirs ? mergeStates(latest.current, theirs) : latest.current, Number(err.body.rev), true)
         again = 50
-      } else { setStatus('offline'); again = err.status === 0 || err.status >= 429 ? 20_000 : null }
+      } else { setStatus(trouble(err)); again = err.status === 0 || err.status >= 429 ? 20_000 : 120_000 }
     } finally { busy.current = false }
     if (again !== null) timer.current = setTimeout(() => void flush(), again)
   }, [adopt, k.dirty, k.events, k.rev])
@@ -133,7 +175,7 @@ export const useAccountState = (user: Account, onSignedOut: () => void) => {
     if (next === latest.current) return
     latest.current = next
     write(k.state, JSON.stringify(next)); write(k.dirty, '1')
-    set(next); setStatus((s) => (s === 'offline' ? s : 'saving')); soon(1200)
+    set(next); setStatus((s) => (s === 'offline' || s === 'failed' ? s : 'saving')); soon(1200)
   }, [k.state, k.dirty, soon])
 
   const track = useCallback<Track>((type, data = {}) => {
@@ -148,22 +190,28 @@ export const useAccountState = (user: Account, onSignedOut: () => void) => {
     try {
       const r = await api<SignedIn>('me')
       if (r.user.id !== user.id) { out.current(); return }
-      const mine = Number(read(k.rev) ?? 0)
+      /* Without a saved copy the number says nothing about what is on screen. */
+      const mine = read(k.state) === null ? -1 : Number(read(k.rev) ?? 0)
       const theirs = parseState(r.state)
       if (r.rev !== mine && theirs) {
         if (read(k.dirty)) adopt(mergeStates(latest.current, theirs), r.rev, true)
         else adopt(theirs, r.rev, false)
       }
       soon(50)
-    } catch (e) { if ((e as ApiError).status === 401) out.current(); else setStatus('offline') }
-  }, [adopt, k.dirty, k.rev, soon, user.id])
+    } catch (e) { if ((e as ApiError).status === 401) out.current(); else setStatus(trouble(e)) }
+  }, [adopt, k.dirty, k.rev, k.state, soon, user.id])
 
+  useEffect(() => { speakFor(user.id); return () => speakFor(null) }, [user.id])
   useEffect(() => {
     void pull()
     const seen = () => { if (document.visibilityState === 'hidden') void flush(true); else if (Date.now() - lastPull.current > 20_000) void pull() }
     const online = () => soon(50)
-    /* Another tab on the same account saved something. */
-    const other = (e: StorageEvent) => { if (e.key === k.state && e.newValue) { latest.current = load(k.state); set(latest.current) } }
+    const other = (e: StorageEvent) => {
+      /* Another tab on the same account saved something. */
+      if (e.key === k.state && e.newValue) { latest.current = saved(k.state); set(latest.current) }
+      /* Someone logged in or out in another tab. The server knows whether this one may go on. */
+      if (e.key === WHO) void pull()
+    }
     document.addEventListener('visibilitychange', seen); addEventListener('online', online); addEventListener('storage', other)
     return () => { clearTimeout(timer.current); document.removeEventListener('visibilitychange', seen); removeEventListener('online', online); removeEventListener('storage', other) }
   }, [flush, k.state, pull, soon])

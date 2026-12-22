@@ -1,12 +1,16 @@
 import { randomUUID } from 'node:crypto'
 import type { Page } from '@playwright/test'
 import { expect, test } from '@playwright/test'
+import { BANK } from '../bank/index.ts'
 import { QUESTION } from '../src/data'
 import type { Question } from '../src/data'
-import { choicesFor } from '../src/lib/engine'
+import { indexBank } from '../src/lib/bank'
+import { choicesFor, visualText } from '../src/lib/engine'
 import type { State } from '../src/lib/engine'
 
-export const currentQuestion = async (page: Page): Promise<Question> => QUESTION.get((await page.locator('[data-q]').getAttribute('data-q'))!)!
+/** The questions from the 20 practice tests. */
+export const bank = indexBank(BANK)
+export const currentQuestion = async (page: Page): Promise<Question> => { const id = (await page.locator('[data-q]').getAttribute('data-q'))!; return QUESTION.get(id) ?? bank.question.get(id)!.q }
 
 /** Answers the question on screen the way a person would, right or wrong on purpose. */
 export const answerQuestion = async (page: Page, ok: boolean) => {
@@ -28,6 +32,7 @@ export const answerQuestion = async (page: Page, ok: boolean) => {
       await slider.focus(); await slider.press((q.answer === 'right') === ok ? 'ArrowRight' : 'ArrowLeft')
       await card.getByRole('button', { name: /^Park with wheels/ }).click(); break
     }
+    case 'pick': await card.getByRole('button', { name: visualText(q.options[ok ? 0 : 1]), exact: true }).click(); break
   }
   await expect(page.locator('.feedback')).toHaveClass(ok ? /ok/ : /miss/)
   return q

@@ -2,6 +2,9 @@ import { EXAM_LEN, EXAM_PASS, passed } from '../lib/engine'
 import type { State } from '../lib/engine'
 import { Back } from '../ui/bits'
 
+/** 2026-12-21 as Dec 21. */
+const dayOf = (date: string) => new Date(`${date}T12:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+
 export const Exam = ({ state, onStart, onResume, onHome }: { state: State; onStart: () => void; onResume: () => void; onHome: () => void }) => {
   const running = state.session?.kind === 'exam'
   const dayOpen = !!state.session && state.session.kind !== 'exam'
@@ -16,7 +19,7 @@ export const Exam = ({ state, onStart, onResume, onHome }: { state: State; onSta
       {state.exams.length > 0 && (
         <section><h2>Your results</h2>
           <table><thead><tr><th>Date</th><th>Score</th><th>Result</th></tr></thead>
-            <tbody>{[...state.exams].reverse().map((e, i) => <tr key={i}><td>{e.on}</td><td>{e.right} of {e.total}</td><td>{passed(e) ? 'Pass' : 'Not yet'}</td></tr>)}</tbody></table>
+            <tbody>{[...state.exams].reverse().map((e, i) => <tr key={i}><td>{dayOf(e.on)}</td><td>{e.right} of {e.total}</td><td>{passed(e) ? 'Pass' : 'Not yet'}</td></tr>)}</tbody></table>
         </section>
       )}
       <section><h2>About the real test</h2>

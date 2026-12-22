@@ -1,11 +1,22 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ApiError, TrackContext, api, forgetDevice, remember, remembered, settle, useAccountState } from './lib/account'
-import type { Account, SignedIn } from './lib/account'
+import type { Account, SignedIn, Track } from './lib/account'
+import type { Question } from './data'
+import { QUESTION } from './data'
+import { answerDrill, dropDrill, endDrill, missedDrill, playable, testNumber } from './lib/bank'
+import type { Drill as DrillState } from './lib/bank'
 import { advance, answer, currentDay, dayStatus, finishSession, freshState, lessonQueue, markStudied, openingLesson, pickQuestion, pieces, planFor, record, sessionScore, startDay, startTest, studyCard } from './lib/engine'
 import type { DayNo, Session, State } from './lib/engine'
 import { useRoute, useToday } from './lib/hooks'
+import type { Route } from './lib/hooks'
+import { factMark, useInstructor, useLiveFollow } from './lib/instructor'
+import type { Pick } from './lib/instructor'
+import { AnsweredContext } from './lib/signals'
+import type { How } from './lib/signals'
 import { setSound } from './lib/sound'
+import { useBank } from './lib/useBank'
 import { Activity } from './screens/Activity'
+import { Drill } from './screens/Drill'
 import { Exam } from './screens/Exam'
 import { Home } from './screens/Home'
 import { Lesson } from './screens/Lesson'
@@ -14,6 +25,19 @@ import { Notebook } from './screens/Notebook'
 import { Numbers } from './screens/Numbers'
 import { Quiz } from './screens/Quiz'
 import { Result } from './screens/Result'
+import { Topics } from './screens/Topics'
+import { Ask } from './ui/Ask'
+import type { AskProps } from './ui/Ask'
+import { Loading } from './ui/bits'
+import { NotLoaded, Safe } from './ui/Safe'
+
+/* The instructor's screens bring the learner models with them, so they load on their own. */
+const loadDrive = () => import('./screens/Drive')
+const loadDashboard = () => import('./screens/Dashboard')
+/** Marks a file that did not arrive for a learner who opened the screen, so the page can load itself again. */
+const opened = <T,>(file: Promise<T>): Promise<T> => file.catch((e) => { throw new NotLoaded(String(e)) })
+const Drive = lazy(() => opened(loadDrive()).then((m) => ({ default: m.Drive })))
+const Dashboard = lazy(() => opened(loadDashboard()).then((m) => ({ default: m.Dashboard })))
 
 /** Shows the login page until someone is signed in. */
 export const App = () => {
@@ -33,16 +57,24 @@ export const App = () => {
 
   const signedOut = useCallback((message?: string) => { remember(null); setNote(message); setUser(null) }, [])
 
-  if (checking) return <main className="checking" role="status" aria-label="Loading" />
+  if (checking) return <Loading className="checking" />
   if (!user) return <Login note={note} onIn={(a) => { history.replaceState(null, '', '#/'); setNote(undefined); setUser(a) }} />
   return <Trip key={user.id} user={user} onSignedOut={signedOut} />
 }
 
 const Trip = ({ user, onSignedOut }: { user: Account; onSignedOut: (message?: string) => void }) => {
   const expired = useCallback(() => onSignedOut('Your login has ended. Log in again, your progress is safe.'), [onSignedOut])
-  const { state, setState, track, status, finish: sendAll } = useAccountState(user, expired)
-  const [route, go] = useRoute()
+  const { state, setState, track: log, status, finish: sendAll } = useAccountState(user, expired)
+  const [route, go, part] = useRoute()
+  const { bank, error: bankError, retry: retryBank } = useBank()
   const today = useToday()
+  const ins = useInstructor(user, state, today, bank)
+  const { core } = ins
+  useLiveFollow(core, route === 'drive' || route === 'dashboard')
+  /* A few entries in the activity log also tell the instructor something about the last answer. */
+  const track = useCallback<Track>((type, data) => { if (type === 'replayed') core.noticed('replays'); else if (type === 'handbook_opened') core.noticed('handbook'); else if (type === 'card_read') core.read(String(data?.rule)); log(type, data) }, [core, log])
+  /* Once things are quiet, fetch the instructor's screens, so they open at once and also without a connection. */
+  useEffect(() => { const t = setTimeout(() => { loadDrive().catch(() => {}); loadDashboard().catch(() => {}) }, 2500); return () => clearTimeout(t) }, [])
   const [last, setLast] = useState<Session>()
   const [round, setRound] = useState(0)
 
@@ -52,6 +84,8 @@ const Trip = ({ user, onSignedOut }: { user: Account; onSignedOut: (message?: st
 
   const patch = useCallback((p: Partial<State>) => setState((s) => ({ ...s, ...p })), [setState])
   const home = useCallback(() => go(''), [go])
+  /** Leaves something in progress. The new page takes its place in the history, so "back" does not open it again. */
+  const exit = (r: Route = '') => go(r, true)
   const day = currentDay(state)
 
   const begin = (d: DayNo) => {
@@ -75,9 +109,10 @@ const Trip = ({ user, onSignedOut }: { user: Account; onSignedOut: (message?: st
     setState((s) => finishSession(s, today))
     go('result', true)
   }
-  const leave = (where: string) => { track('left_early', { where }); home() }
+  const leave = (where: string) => { track('left_early', { where }); exit() }
   const logout = async (everywhere: boolean) => {
-    if (!(await sendAll())) throw new ApiError(0, 'You are offline and some progress is not saved yet. Reconnect, then log out.')
+    const progress = await sendAll(), answers = await core.finish()
+    if (!progress || !answers) throw new ApiError(0, 'You are offline and some progress is not saved yet. Reconnect, then log out.')
     await api('logout', { everywhere })
     forgetDevice(user.id)
     onSignedOut('You are logged out.')
@@ -89,7 +124,29 @@ const Trip = ({ user, onSignedOut }: { user: Account; onSignedOut: (message?: st
 
   const pick = useMemo(() => (id: string) => pickQuestion(state, id, 'coach'), [state])
   const waiting = lessonQueue(state, today, true)
-  const logAnswer = (q: string, ok: boolean, given: string, ms: number, where: string) => track('answer', { q, rule: q.replace(/-h?\d+$/, ''), ok, given, ms, where })
+  const logAnswer = (q: Question, ok: boolean, given: string, ms: number, where: string, how: How, pick?: Pick) => {
+    /* While measuring is paused, the time stays out of the log too. `signal` tells the server that this answer also comes as a signal. */
+    track('answer', { q: q.id, rule: q.concept, ok, given, where, signal: true, ...(state.signals === 'off' ? {} : { ms }) })
+    return core.answered({ q, ok, given, ms, where, how, pick })
+  }
+
+  /* Only one practice is open at a time. Starting or dropping one closes it, so with answers in it ask first. */
+  const [ask, setAsk] = useState<Omit<AskProps, 'onClose'>>()
+  useEffect(() => setAsk(undefined), [route, part])
+  const open = bank && state.drill && playable(bank, state.drill) && state.drill.marks.length > 0 ? state.drill : undefined
+  const name = open && (testNumber(open.key) ? open.name : `"${open.name}"`)
+  const soFar = (done: number, of: number) => `You answered ${done} of ${of}.`
+  const newDrill = (d: DrillState) => { track('drill_started', { name: d.name, count: d.items.length }); patch({ drill: { ...d, at: new Date().toISOString() } }); go('drill') }
+  const startDrill = (d: DrillState) => {
+    if (!open) newDrill(d)
+    else setAsk({ title: `${name} is still open`, text: `${soFar(open.marks.length, open.items.length)} Starting something new closes it. Your answers still count.`, main: { label: `Go on with ${name}`, go: () => go('drill') }, other: { label: 'Start the new one', go: () => newDrill(d) }, close: 'Cancel' })
+  }
+  const closing = (what: string, done: number, of: number, close: () => void) => setAsk({ title: `Close ${what}?`, text: `${soFar(done, of)} Your answers still count.`, main: { label: 'Close it', go: close }, close: 'Keep it' })
+  const closeDrill = () => { const close = () => setState(dropDrill); if (open) closing(name!, open.marks.length, open.items.length, close); else close() }
+  const closeExam = () => {
+    const { answers = {}, items = [] } = state.session ?? {}, done = Object.keys(answers).length, close = () => patch({ session: undefined })
+    if (done) closing('the practice exam', done, items.length, close); else close()
+  }
 
   const screen = () => {
     if (lost) return null
@@ -98,24 +155,52 @@ const Trip = ({ user, onSignedOut }: { user: Account; onSignedOut: (message?: st
       case 'quiz': return (
         <Quiz key={`${ses!.kind}${ses!.day ?? ''}`} session={ses!} reason={state.reason} shown={ses!.day ? pieces(state, ses!.day) : { shown: 0, of: 36 }}
           onStudied={() => { const card = studyCard(ses!); if (card) track('card_read', { rule: card.rule, day: ses!.day }); setState((s) => markStudied(s, today)) }}
-          onAnswer={(ok, given, ms) => { logAnswer(ses!.items[ses!.idx], ok, given, ms, ses!.kind); setState((s) => answer(s, ok, today, given)) }}
+          onAnswer={(ok, given, ms, how) => { logAnswer(QUESTION.get(ses!.items[ses!.idx])!, ok, given, ms, ses!.kind, how); setState((s) => answer(s, ok, today, given)) }}
           onRest={(done, left) => track('rest_stop', { done, left })} onNext={() => setState(advance)} onFinish={finish} onLeave={() => leave(ses!.kind)} />
       )
       case 'lesson': case 'fix': return (
         <Lesson key={`${route}${round}`} ids={route === 'fix' ? waiting : openingLesson(state, today)} concepts={state.concepts} pick={pick}
-          onProve={(q, ok, given, ms) => { logAnswer(q, ok, given, ms, 'coaching'); setState((s) => record(s, q, ok, today, 'coach', given)) }} onMore={() => { setRound((n) => n + 1); window.scrollTo(0, 0) }} onLeave={() => leave('coaching')}
-          done={route === 'lesson' && dayStatus(state, day, today) === 'open' ? { label: planFor(day).kind === 'test' ? `Start ${planFor(day).title.toLowerCase()}` : `Start day ${day}`, go: () => begin(day) } : { label: 'Back home', go: home }} />
+          onProve={(q, ok, given, ms, how) => { logAnswer(QUESTION.get(q)!, ok, given, ms, 'coaching', how); setState((s) => record(s, q, ok, today, 'coach', given)) }} onMore={() => { setRound((n) => n + 1); window.scrollTo(0, 0) }} onLeave={() => leave('coaching')}
+          done={route === 'lesson' && dayStatus(state, day, today) === 'open' ? { label: planFor(day).kind === 'test' ? `Start ${planFor(day).title.toLowerCase()}` : `Start day ${day}`, go: () => begin(day) } : { label: 'Back home', go: () => exit() }} />
       )
       case 'result': return <Result session={last!} waiting={waiting.length} onCoach={() => go('fix', true)} onHome={home} />
-      case 'notebook': return <Notebook state={state} today={today} onFix={() => go('fix')} onHome={home} />
+      case 'notebook': return <Notebook state={state} today={today} bank={bank} onFix={() => go('fix')} onPractice={() => startDrill(missedDrill(bank!, state))} onHome={home} />
       case 'numbers': return <Numbers onHome={home} />
       case 'exam': return <Exam state={state} onStart={startExam} onResume={() => go('quiz')} onHome={home} />
-      case 'activity': return <Activity before={sendAll} onHome={home} />
+      case 'activity': return <Activity before={sendAll} bank={bank} onHome={home} />
+      case 'drive': return (
+        <Drive key={bank?.version} ins={ins} bank={bank} error={bankError} onRetry={() => { retryBank(); if (bank) void core.start(bank) }} state={state} onMet={() => patch({ met: true })} onStarted={() => track('drive_started')} onDashboard={() => exit('dashboard')}
+          onAnswer={(pick, ok, given, ms, how) => {
+            const step = logAnswer(pick.q, ok, given, ms, 'drive', how, pick)
+            setState((s) => (pick.fact ? factMark(s, pick.fact, pick.q, ok, today) : record(s, pick.q.id, ok, today, s.concepts[pick.q.concept]?.needsLesson ? 'coach' : 'quiz', given)))
+            return step
+          }}
+          onLeave={(score) => { if (score.total) track('drive_finished', score); exit() }} />
+      )
+      case 'dashboard': return (
+        <Dashboard instructor={ins} bank={bank} bankError={bankError} onRetry={retryBank} state={state} today={today} onDrive={() => go('drive')} onHome={home}
+          onPause={(off) => { patch({ signals: off ? 'off' : undefined, signalsAt: new Date().toISOString() }); track(off ? 'signals_off' : 'signals_on') }}
+          onErase={() => core.forget()} />
+      )
+      case 'topics': return (
+        <Topics key={part} part={part} bank={bank} error={bankError} onRetry={retryBank} state={state} today={today}
+          onStart={startDrill} onResume={() => go('drill')} onDrop={closeDrill} onHome={home} />
+      )
+      case 'drill': return (
+        <Drill bank={bank} error={bankError} onRetry={retryBank} state={state} today={today} onStart={startDrill} onLeave={() => { track('left_early', { where: 'topics' }); exit('topics') }} onTopics={() => exit('topics')}
+          onAnswer={(q, ok, given, ms, how) => { logAnswer(q, ok, given, ms, testNumber(state.drill!.key) ? 'site-test' : 'topics', how); setState((s) => answerDrill(bank!, s, ok, given, today)) }}
+          onFinish={({ right, total }) => { track('drill_finished', { name: state.drill!.name, right, total }); setState((s) => endDrill(bank!, s, today)) }} />
+      )
       default: return (
-        <Home state={state} user={user} status={status} today={today} patch={patch} drive={drive} go={go} onLogout={logout} onDeleted={() => { forgetDevice(user.id); onSignedOut('Your account is deleted.') }}
-          reset={() => { setState((s) => ({ ...freshState(), epoch: (s.epoch ?? 0) + 1 })); setLast(undefined); track('progress_reset') }} />
+        <Home state={state} user={user} ins={ins} bank={bank} status={status} today={today} patch={patch} drive={drive} go={go} onDropExam={closeExam} onLogout={logout} onDeleted={() => { forgetDevice(user.id); onSignedOut('Your account is deleted.') }}
+          reset={() => { setState((s) => ({ ...freshState(), epoch: (s.epoch ?? 0) + 1, met: s.met, signals: s.signals, signalsAt: s.signalsAt })); setLast(undefined); track('progress_reset') }} />
       )
     }
   }
-  return <TrackContext.Provider value={track}>{screen()}</TrackContext.Provider>
+  return (
+    <TrackContext.Provider value={track}><AnsweredContext.Provider value={core.moveOn}>
+      <Safe key={`${route}/${part}`} onHome={() => exit()}><Suspense fallback={<Loading />}>{screen()}</Suspense></Safe>
+      {ask && <Ask {...ask} onClose={() => setAsk(undefined)} />}
+    </AnsweredContext.Provider></TrackContext.Provider>
+  )
 }

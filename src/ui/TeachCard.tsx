@@ -4,6 +4,7 @@ import type { Visual } from '../data'
 import { useTrack } from '../lib/account'
 import { answerText } from '../lib/engine'
 import { HandbookLink, VisualView } from './bits'
+import { useFresh, useReadFirst } from './fresh'
 
 const moves = (v?: Visual) => v?.t === 'scene' && ['cross', 'round', 'hill'].includes(v.scene.k)
 
@@ -19,13 +20,15 @@ interface Props {
 export const TeachCard = ({ id, button, onNext, missed }: Props) => {
   const [again, setAgain] = useState(0)
   const track = useTrack()
+  const fresh = useFresh()
+  const heading = useReadFirst()
   const rule = CONCEPT.get(id)!
   const q = missed && QUESTION.get(missed.q)
   const visual = q?.visual ?? rule.visual ?? rule.questions.find((x) => x.visual)?.visual
   return (
     <article className="teach">
       <div className="teach-text">
-        <h1>{rule.title}</h1>
+        <h1 ref={heading} tabIndex={-1}>{rule.title}</h1>
         {q && (
           <div className="miss-review">
             <p>{q.q}</p>
@@ -36,7 +39,7 @@ export const TeachCard = ({ id, button, onNext, missed }: Props) => {
         )}
         <p>{rule.rule}</p>
         <p className="trick">{rule.hook}</p>
-        <div className="actions"><button type="button" className="go" onClick={onNext}>{button}</button><HandbookLink page={rule.page} /></div>
+        <div className={`actions ${fresh}`}><button type="button" className="go" onClick={onNext}>{button}</button><HandbookLink page={rule.page} /></div>
       </div>
       {visual && (
         <div className="visual">

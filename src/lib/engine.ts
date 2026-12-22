@@ -1,5 +1,7 @@
 import { CONCEPT, QUESTION, RULES, rulesIn } from '../data'
-import type { DialQ, Question, Scene, TopicId } from '../data'
+import { ROAD_LOOK, SHAPE_LOOK } from '../data/looks'
+import type { DialQ, Question, Scene, TopicId, Visual } from '../data'
+import type { Drill, Mark } from './bank'
 
 /* ---------- The plan: three days to learn, four days of tests with coaching ---------- */
 
@@ -62,7 +64,12 @@ export interface Session {
 }
 
 export interface DayResult { on: string; right: number; total: number; missed: string[] }
-export interface ExamResult { on: string; right: number; total: number }
+export interface ExamResult { on: string; right: number; total: number; /** The most that were right in an earlier run of the same test, when that was better. */ best?: number }
+/** Remembers the best of several runs of the same test next to the one that counts now. */
+export const keepBest = (now: ExamResult, ...others: (ExamResult | undefined)[]): ExamResult => {
+  const { best: _, ...r } = now, best = Math.max(...[now, ...others].map((x) => Math.max(x?.right ?? 0, x?.best ?? 0)))
+  return best > r.right ? { ...r, best } : r
+}
 
 export interface State {
   v: 2
@@ -77,8 +84,20 @@ export interface State {
   exams: ExamResult[]
   activeDates: string[]
   session?: Session
+  /** Practice by topic: how each fact from the 20 practice tests is going, the drill in progress, and the last result of each test. */
+  bank?: Record<string, Mark>
+  drill?: Drill
+  /** When the last finished or dropped drill was started. */
+  drillDone?: string
+  runs?: Record<string, ExamResult>
   /** Goes up by one on "Start over", so older progress on another device cannot bring itself back. */
   epoch?: number
+  /** The learner turned off measuring how they answer. Right and wrong still count. */
+  signals?: 'off'
+  /** When that was last switched, so the latest choice counts on every device. */
+  signalsAt?: string
+  /** Has read how the instructor works. */
+  met?: boolean
 }
 
 export const freshState = (): State => ({
@@ -183,7 +202,7 @@ export const openingLesson = (s: State, today: string): string[] => lessonQueue(
 
 /* ---------- Recording ---------- */
 
-const touch = (s: State, today: string): string[] =>
+export const touch = (s: State, today: string): string[] =>
   s.activeDates.includes(today) ? s.activeDates : [...s.activeDates, today]
 
 const blank: ConceptState = { seen: 0, right: 0, wrong: 0, lastRight: false, needsLesson: false }
@@ -312,13 +331,19 @@ export const pieces = (s: State, day: DayNo): { shown: number; of: number } => {
 
 export const solidCount = (s: State): number => RULES.filter((r) => s.concepts[r.id]?.lastRight).length
 export const passed = (r: { right: number; total: number }) => r.right >= Math.ceil(r.total * 0.8)
+/** Every full test, oldest first. The plan's tests and the practice exams are in `exams`, the 20 practice tests in `runs`, each with its latest score. */
+const fullTests = (s: State): ExamResult[] => [...s.exams, ...Object.values(s.runs ?? {})].filter((r) => r.total > 0).sort((a, b) => a.on.localeCompare(b.on))
+/** The best share of right answers in a full test. Nothing before the first one. */
+const atBest = (s: State): ExamResult[] => fullTests(s).map((r) => ({ ...r, right: r.best ?? r.right }))
+export const bestTest = (s: State): number | undefined => { const all = atBest(s); return all.length ? Math.max(...all.map((r) => r.right / r.total)) : undefined }
+export const passedTest = (s: State): boolean => atBest(s).some(passed)
 
 /** Plain readiness signal, based only on what has been shown in the app. */
 export const readiness = (s: State): 'start' | 'building' | 'close' | 'ready' => {
   const solid = solidCount(s)
-  const good = s.exams.slice(-2).filter((e) => e.right / e.total >= 0.9).length
+  const good = fullTests(s).slice(-2).filter((e) => e.right / e.total >= 0.9).length
   if (solid >= RULES.length * 0.9 && good >= 2) return 'ready'
-  if (solid >= RULES.length * 0.7 && s.exams.some(passed)) return 'close'
+  if (solid >= RULES.length * 0.7 && passedTest(s)) return 'close'
   return solid > 0 ? 'building' : 'start'
 }
 
@@ -354,8 +379,12 @@ export const answerText = (q: Question): string => {
     case 'order': return q.steps.map((x, i) => `${i + 1}. ${x}`).join('  ')
     case 'wheels': return q.answer === 'left' ? 'Wheels left, away from the curb' : 'Wheels right'
     case 'tap': return targetText(q.scene, q.answer)
+    case 'pick': return visualText(q.options[0])
   }
 }
+
+/** What a sign or shape looks like, in words that do not say what it means. */
+export const visualText = (v: Visual): string => (v.t === 'road' ? ROAD_LOOK[v.id] : v.t === 'shape' ? SHAPE_LOOK[v.id] : '')
 
 /* ---------- Loading saved progress ---------- */
 

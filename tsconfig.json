@@ -19,10 +19,12 @@
     "types": [
       "vite/client",
       "node"
-    ]
+    ],
+    "allowImportingTsExtensions": true
   },
   "include": [
     "src",
+    "bank",
     "tests",
     "e2e",
     "server",

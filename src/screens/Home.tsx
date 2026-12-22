@@ -1,11 +1,16 @@
 import { useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { RULES } from '../data'
-import { DAYS, addDays, currentDay, dayStatus, daysBetween, lessonQueue, openingLesson, passed, pieces, planFor, readiness, solidCount, streak, tripDone } from '../lib/engine'
+import { DAYS, addDays, bestTest, currentDay, dayStatus, daysBetween, lessonQueue, openingLesson, passedTest, pieces, planFor, readiness, solidCount, streak, tripDone } from '../lib/engine'
 import type { DayNo, State } from '../lib/engine'
 import { useTrack } from '../lib/account'
 import type { Account, SyncStatus } from '../lib/account'
+import { missedFacts, tally } from '../lib/bank'
+import type { Loaded } from '../lib/bank'
 import type { Route } from '../lib/hooks'
+import { testWhen } from '../lib/instructor'
+import type { Forecast, Instructor } from '../lib/instructor'
+import { EARLY, between, pct } from '../lib/say'
 import { reminderFile } from '../lib/reminders'
 import { Gauge } from '../ui/bits'
 import { HiddenPostcard, Postcard, SideCar } from '../ui/Postcard'
@@ -13,7 +18,8 @@ import { Settings } from './Settings'
 
 interface Props {
   state: State; user: Account; status: SyncStatus; today: string; patch: (p: Partial<State>) => void; drive: () => void; go: (r: Route) => void
-  reset: () => void; onLogout: (everywhere: boolean) => Promise<void>; onDeleted: () => void
+  ins: Instructor & { forecast?: Forecast }; bank?: Loaded
+  reset: () => void; onLogout: (everywhere: boolean) => Promise<void>; onDeleted: () => void; onDropExam: () => void
 }
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
@@ -67,6 +73,9 @@ export const Home = (p: Props) => {
           <Start {...p} day={day} over={over} doneToday={doneToday} fixes={fixes} waiting={waiting} midDay={midDay} midExam={midExam} started={started} run={run} />
         </section>
 
+        <Seat ins={p.ins} when={testWhen(s, today)} go={p.go} />
+        <Library bank={p.bank} state={s} />
+
         <section className="route-section">
           <h2>Three days to learn, four days of tests</h2>
           <p>After each test you get coached on every question you missed. Everything you learn or answer uncovers a piece of that day's postcard.</p>
@@ -86,14 +95,14 @@ export const Home = (p: Props) => {
           </ol>
         </section>
 
-        <Dash state={s} today={today} run={run} openSettings={() => setSettings(true)} />
+        <Dash state={s} bank={p.bank} today={today} run={run} openSettings={() => setSettings(true)} />
         <Why reason={s.reason} onSave={(reason) => { patch({ reason }); track('destination_saved') }} />
         <Remind first={doneToday || over ? addDays(today, 1) : today} count={over ? 3 : 8 - day} />
 
         <section className="more">
           <h2>When you want extra practice</h2>
           <div>
-            <a href="#/notebook"><h3>Mistakes notebook</h3><p>{plural(waiting, 'rule')} to fix, and everything you know so far.</p></a>
+            <a href="#/notebook"><h3>Mistakes notebook</h3><p>{plural(waiting + (p.bank ? missedFacts(p.bank, s).length : 0), 'thing')} to fix, and what you know so far.</p></a>
             <a href="#/numbers"><h3>Numbers to know</h3><p>32 flip cards for speeds, distances and deadlines.</p></a>
             <a href="#/activity"><h3>Your activity</h3><p>Every answer, page and login on your account.</p></a>
             <a href="#/exam"><h3>Practice exam</h3><p>36 exam-level questions, weighted toward your weak rules.</p></a>
@@ -102,6 +111,7 @@ export const Home = (p: Props) => {
       </main>
       <footer>
         <p>Rules come from the California Driver's Handbook, California Department of Motor Vehicles, licensed under <a href="https://creativecommons.org/licenses/by-nc/4.0/" target="_blank" rel="noreferrer">CC BY-NC 4.0</a>. Questions and explanations are rewritten for practice.</p>
+        <p>Your instructor learns from how you answer in this app, such as time and changes of mind. It uses no camera, microphone or location. <a href="#/dashboard">See, pause or erase it</a></p>
         <p>This is an independent study tool. It is not run or approved by the DMV. Your progress and activity are saved to your account. <a href="https://www.dmv.ca.gov/portal/file/california-driver-handbook-pdf/" target="_blank" rel="noreferrer">Read the official handbook</a></p>
       </footer>
       {settings && <Settings state={s} user={p.user} status={p.status} today={today} patch={patch} reset={p.reset} onLogout={p.onLogout} onDeleted={p.onDeleted} onActivity={() => p.go('activity')} onClose={() => setSettings(false)} />}
@@ -109,16 +119,46 @@ export const Home = (p: Props) => {
   )
 }
 
+/** The passenger seat: what the instructor thinks right now, and the way in. */
+const Seat = ({ ins: { mind, forecast: f, error }, when, go }: { ins: Props['ins']; when: string; go: Props['go'] }) => {
+  const n = mind?.brain.n ?? 0
+  const known = n >= EARLY && f
+  return (
+    <section className="seat">
+      <div className="seat-odds">{known ? <><strong>{pct(f.pass)}</strong><span>chance to pass {when}</span></> : <><strong>{Math.min(n, EARLY)} of {EARLY}</strong><span>answers until a solid forecast</span></>}</div>
+      <div>
+        <h2>Drive with your instructor</h2>
+        <p>{error ?? (known ? `Most likely ${between(f.low, f.high)} if you stopped practicing now, so every drive can lift it.`
+          : 'It picks every question for you, learns from how you answer, and plans for your test day.')}{!error && ' Ten questions take about 3 minutes.'}</p>
+        <div className="actions"><button type="button" className="go" onClick={() => go('drive')}>{n ? 'Take the wheel' : 'Meet your instructor'}</button><a href="#/dashboard">See what it knows about you</a></div>
+      </div>
+    </section>
+  )
+}
+
+/** The way into the 18 topics and the 20 practice tests. */
+const Library = ({ bank, state: s }: { bank?: Loaded; state: State }) => {
+  const t = bank && tally(s, bank.facts), missed = bank ? missedFacts(bank, s).length : 0, runs = Object.keys(s.runs ?? {}).length
+  return (
+    <section className="library">
+      <h2>All 20 practice tests, by topic</h2>
+      <p>{!t || !t.known && !missed ? 'Every question from the 20 California practice tests, reworded, checked against the handbook and sorted into 18 topics.'
+        : `${t.known} of ${bank!.facts.length} facts known${missed ? `, ${missed} to fix` : ''}${runs ? `, ${runs} of 20 tests done` : ''}.`}</p>
+      <a className="go" href="#/topics">{t && (t.known || missed) ? 'Pick a topic or a test' : 'Look at the topics'}</a>
+    </section>
+  )
+}
+
 const LEGS = [[4, '4 rules', 'about 3 min'], [8, '8 rules', 'about 6 min'], [32, 'All of it', 'about 20 min']] as const
 
-const Start = ({ state: s, patch, drive, go, day, over, doneToday, fixes, waiting, midDay, midExam, started, run }: Props & {
+const Start = ({ state: s, patch, drive, go, onDropExam, day, over, doneToday, fixes, waiting, midDay, midExam, started, run }: Props & {
   day: DayNo; over: boolean; doneToday: boolean; fixes: number; waiting: number; midDay: boolean; midExam: boolean; started: boolean; run: number
 }) => {
   const test = planFor(day).kind === 'test'
   const track = useTrack()
   if (midExam) return (
     <div className="start"><p className="pep">You have a practice exam in progress.</p>
-      <div className="actions"><button type="button" className="go big" onClick={() => go('quiz')}>Continue the exam</button><button type="button" className="quiet" onClick={() => patch({ session: undefined })}>Drop it</button></div></div>
+      <div className="actions"><button type="button" className="go big" onClick={() => go('quiz')}>Continue the exam</button><button type="button" className="quiet" onClick={onDropExam}>Drop it</button></div></div>
   )
   if (over || doneToday) {
     const coach = waiting > 0
@@ -158,30 +198,33 @@ const Start = ({ state: s, patch, drive, go, day, over, doneToday, fixes, waitin
 }
 
 const READY: Record<ReturnType<typeof readiness>, string> = {
-  start: 'The needle moves as you get rules right.',
+  start: 'The needle moves as you get them right.',
   building: 'Good progress. Keep going until you pass a practice test.',
   close: 'Close. Two tests in a row at 33 or better means you are ready.',
   ready: 'You are ready. Go and book it.',
 }
 
-const Dash = ({ state: s, today, run, openSettings }: { state: State; today: string; run: number; openSettings: () => void }) => {
+const PASSED = 'You passed a test. The more of these you know, the safer it gets.'
+
+const Dash = ({ state: s, bank, today, run, openSettings }: { state: State; bank?: Loaded; today: string; run: number; openSettings: () => void }) => {
   const known = solidCount(s)
   const left = s.testDate ? daysBetween(today, s.testDate) : undefined
   const quizzes = DAYS.filter((d) => !s.days[d.day]).length
-  const best = s.exams.reduce((m, e) => Math.max(m, e.right / e.total), 0)
+  const best = bestTest(s), pass = passedTest(s), ready = readiness(s)
   return (
     <section className="dash">
       <div className="dial-block">
         <Gauge value={known} max={RULES.length} />
         <h2>{known} of {RULES.length} rules known</h2>
-        <p>{READY[readiness(s)]}</p>
+        <p>These are the rules of the seven-day plan. {ready === 'building' && pass ? PASSED : READY[ready]}</p>
       </div>
       <dl>
         <div><dt>Days in a row</dt><dd>{run}</dd></div>
-        <div><dt>Best test score</dt><dd>{best ? `${Math.round(best * 100)}%` : 'None yet'}</dd></div>
-        <div><dt>Test day</dt><dd>{left === undefined ? <button type="button" className="quiet" onClick={openSettings}>Set the date</button> : left > 0 ? `${plural(left, 'day')} away` : left === 0 ? 'Today. You have got this.' : 'How did it go?'}</dd></div>
+        <div><dt>Best test score</dt><dd>{best === undefined ? 'None yet' : `${Math.round(best * 100)}%`}</dd></div>
+        {bank && <div><dt>Facts from the 20 tests</dt><dd>{tally(s, bank.facts).known} of {bank.facts.length} known</dd></div>}
+        <div><dt>Test day</dt><dd>{left === undefined ? <button type="button" className="quiet" onClick={openSettings}>Set the date</button> : left > 0 ? `${plural(left, 'day')} away` : left === 0 ? 'Today. You have got this.' : <>How did it go? <button type="button" className="quiet" onClick={openSettings}>Set a new date</button></>}</dd></div>
         {left !== undefined && left >= 0 && left < quizzes && !s.driveAhead && <div className="warn"><dt>Tight schedule</dt><dd>{plural(quizzes, 'day')} of the plan left. Turn on "Drive ahead" in settings to do more than one a day.</dd></div>}
-        {s.exams.length > 0 && !s.exams.some(passed) && <div><dt>Pass mark</dt><dd>80%</dd></div>}
+        {best !== undefined && !pass && <div><dt>Pass mark</dt><dd>80%</dd></div>}
       </dl>
     </section>
   )

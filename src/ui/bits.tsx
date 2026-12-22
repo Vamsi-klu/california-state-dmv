@@ -1,9 +1,11 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { handbookLink } from '../data'
 import type { Visual } from '../data'
 import { useTrack } from '../lib/account'
-import { Hand, Lines, Signal } from './Road'
+import { seeLink } from '../lib/bank'
+import { Hand, HandLight, Lines, Signal } from './Road'
+import { RoadSign, Shape } from './RoadSign'
 import { SceneView } from './SceneView'
 import { Sign } from './Sign'
 
@@ -14,12 +16,21 @@ export const VisualView = ({ v, demo, playKey }: { v: Visual; demo?: boolean; pl
     case 'lines': return <Lines id={v.id} />
     case 'hand': return <Hand id={v.id} />
     case 'scene': return <SceneView scene={v.scene} reveal={demo} playKey={playKey} />
+    case 'road': return <RoadSign id={v.id} />
+    case 'shape': return <Shape id={v.id} />
+    case 'hand-light': return <HandLight />
   }
 }
 
 export const HandbookLink = ({ page }: { page: number }) => {
   const track = useTrack()
   return <a className="handbook" href={handbookLink(page)} target="_blank" rel="noreferrer" onClick={() => track('handbook_opened', { page })}>Handbook page {page}</a>
+}
+
+/** Opens DMV's web handbook at the heading a fact comes from. */
+export const SeeLink = ({ see }: { see: [string, string] }) => {
+  const track = useTrack()
+  return <a className="handbook" href={seeLink(see)} target="_blank" rel="noreferrer" onClick={() => track('handbook_opened', { see: see[1] })}>Handbook: {see[1].replace(/:$/, '')}</a>
 }
 
 /** Speedometer: rules known out of all rules. */
@@ -54,6 +65,13 @@ export const Back = ({ onClick, children = 'Home' }: { onClick: () => void; chil
     <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M12 4 6 10l6 6" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" /></svg>{children}
   </button>
 )
+
+/** Says "Loading" when it takes longer than half a second. Before that the words would only flicker. */
+export const Loading = ({ className = 'page' }: { className?: string }) => {
+  const [slow, setSlow] = useState(false)
+  useEffect(() => { const t = setTimeout(() => setSlow(true), 500); return () => clearTimeout(t) }, [])
+  return <main className={className}><p className="loading" role="status">{slow && 'Loading'}</p></main>
+}
 
 /** A recovery code with a copy button. */
 export const CodeBox = ({ code }: { code: string }) => {

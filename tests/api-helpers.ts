@@ -2,19 +2,26 @@ import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import pg from 'pg'
 import { afterAll, beforeAll, expect } from 'vitest'
+import { BANK } from '../bank'
 import { handle } from '../server/app'
 import { setDb } from '../server/db'
 import type { Db } from '../server/db'
 import { memoryDb } from '../server/local'
+import { seedBank } from '../server/seed'
 
 /* Runs on an in-memory Postgres. Set TEST_DATABASE_URL to run the same tests on a real server. */
 export let db: Db
 let pool: pg.Pool | undefined
 beforeAll(async () => {
   const url = process.env.TEST_DATABASE_URL
-  if (url) { pool = new pg.Pool({ connectionString: url }); await pool.query(readFileSync('server/schema.sql', 'utf8')); db = pool as unknown as Db } else db = await memoryDb()
+  if (url) {
+    pool = new pg.Pool({ connectionString: url })
+    const one = await pool.connect()
+    try { await one.query(readFileSync('server/schema.sql', 'utf8')); await seedBank(one, BANK) } finally { one.release() }
+    db = pool as unknown as Db
+  } else db = await memoryDb()
   setDb(db)
-}, 40_000)
+})
 afterAll(async () => { setDb(undefined); await pool?.end() })
 
 export const HOST = 'permit.test'

@@ -2,6 +2,8 @@ import { attachDatabasePool } from '@vercel/functions'
 import pg from 'pg'
 
 export interface Db { query<T = Record<string, unknown>>(text: string, params?: unknown[]): Promise<{ rows: T[] }> }
+/** What the two kinds of database offer for running several statements as one: PGlite, and a pool of connections. */
+interface Whole extends Db { transaction?<T>(f: (db: Db) => Promise<T>): Promise<T>; connect(): Promise<Db & { release(): void }> }
 
 /** Always checks the database's certificate. Neon's link says "require", which a later pg release will treat as weaker. */
 export const strictTls = (url: string) => url.replace(/([?&]sslmode=)(?:prefer|require|verify-ca)(?=&|$)/, '$1verify-full')
@@ -20,4 +22,17 @@ export const getDb = (): Db => {
   attachDatabasePool(pool)
   db = pool as unknown as Db
   return db
+}
+
+/** Runs several statements as one: all of them count, or none. */
+export const together = async <T>(f: (db: Db) => Promise<T>): Promise<T> => {
+  const all = getDb() as Whole
+  if (all.transaction) return all.transaction(f)
+  const one = await all.connect()
+  try {
+    await one.query('begin')
+    const out = await f(one)
+    await one.query('commit')
+    return out
+  } catch (e) { await one.query('rollback').catch(() => {}); throw e } finally { one.release() }
 }

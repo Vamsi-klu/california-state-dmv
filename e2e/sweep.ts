@@ -11,6 +11,7 @@ export const plan = (q: Question, ok: boolean): Step => {
     case 'dial': return { id: q.id, clicks: [], slide: ok ? q.answer : q.alts[0], lock: 'Lock in' }
     case 'order': return { id: q.id, clicks: ok ? q.steps : [...q.steps].reverse(), lock: 'Check my order' }
     case 'wheels': return { id: q.id, clicks: [], slide: (q.answer === 'right') === ok ? 1 : -1, lock: 'Park with wheels' }
+    case 'pick': { const v = q.options[ok ? 0 : 1]; return { id: q.id, clicks: [`@${'id' in v ? v.id : ''}`] } }
     case 'tap': {
       const s = q.scene
       const ids: string[] = s.k === 'truck' ? ['seen', 'left'] : s.k === 'curbs' ? ['white', 'red'] : s.k === 'bus' ? [] : s.order
@@ -34,6 +35,8 @@ export const drive = async ({ steps, ok }: { steps: Step[]; ok: boolean }): Prom
     if (!hit || !el.contains(hit)) problems.push(`${name} is covered by ${hit?.className || hit?.tagName}`)
     ;(hit && el.contains(hit) ? hit : el).dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
   }
+  /* New cards let taps pass through for a moment, against double taps. That has its own test. Here it would only cost time, in hundreds of questions. Real clicks after this wait for it again. */
+  const noWait = document.head.appendChild(Object.assign(document.createElement('style'), { textContent: '.fresh { pointer-events: auto !important }' }))
   let done = 0
   for (const s of steps) {
     const card = await until(s.id, () => document.querySelector(`[data-q="${s.id}"]`))
@@ -45,7 +48,7 @@ export const drive = async ({ steps, ok }: { steps: Step[]; ok: boolean }): Prom
       await frame()
     }
     for (const c of s.clicks) {
-      const el = c.startsWith('#') ? card.querySelector(`[data-target="${c.slice(1)}"]`) : button(c)
+      const el = c.startsWith('#') ? card.querySelector(`[data-target="${c.slice(1)}"]`) : c.startsWith('@') ? card.querySelector(`[data-option="${c.slice(1)}"]`) : button(c)
       if (!el) throw new Error(`${s.id} has no "${c}"`)
       press(el, `${s.id} "${c}"`)
       await frame()
@@ -59,6 +62,7 @@ export const drive = async ({ steps, ok }: { steps: Step[]; ok: boolean }): Prom
     done++
     await until(`the end of ${s.id}`, () => !document.querySelector(`[data-q="${s.id}"]`))
   }
+  noWait.remove()
   return { done, problems }
 }
 

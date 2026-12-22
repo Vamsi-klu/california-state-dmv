@@ -76,12 +76,15 @@ const LINES_ALT: Record<LinesId, string> = {
   yieldLine: 'A row of white triangles across your lane, pointing at you',
   centerTurn: 'A center lane with a solid outer line and a broken inner line on each side',
   hov: 'A lane with a white diamond painted on it',
+  brokenYellow: 'One broken yellow line down the middle of a two-way road',
+  exitLane: 'Thick, short white dashes between the far right lane and the other lanes',
+  sharrow: 'A bicycle with two arrows above it, painted in the middle of a lane',
 }
 const GREY = '#dfe6e4'
 const diamond = (x: number, y: number) => <path d={`M${x} ${y - 34} ${x + 13} ${y} ${x} ${y + 34} ${x - 13} ${y}Z`} fill="none" stroke="#fff" strokeWidth="5" />
 
 export const Lines = ({ id }: { id: LinesId }) => {
-  const sameWay = id === 'dashedWhite' || id === 'doubleWhite' || id === 'hov'
+  const sameWay = id === 'dashedWhite' || id === 'doubleWhite' || id === 'hov' || id === 'exitLane'
   return (
     <svg viewBox="0 0 280 240" role="img" aria-label={LINES_ALT[id]} className="art art-lines">
       <rect width="280" height="240" rx="14" fill="#7fb58a" />
@@ -107,6 +110,18 @@ export const Lines = ({ id }: { id: LinesId }) => {
         <path d="M116 158v20l-12-10ZM164 62v20l12-10Z" fill="#fff" />
         <Car x={62} y={74} down color={GREY} /><Car x={219} y={176} />
       </>}
+      {id === 'brokenYellow' && <><V x={140} dash /><Car x={84} y={64} down color={GREY} /><Car x={196} y={172} /></>}
+      {id === 'exitLane' && <>
+        <V x={103} dash c="#fff" /><path d="M177 0V240" stroke="#fff" strokeWidth="10" strokeDasharray="15 17" />
+        <Car x={66} y={84} color={GREY} /><Car x={140} y={60} color={GREY} /><Car x={214} y={172} />
+      </>}
+      {id === 'sharrow' && <>
+        <V x={140} /><V x={148} /><Car x={84} y={64} down color={GREY} /><Car x={200} y={196} />
+        <g fill="none" stroke="#fff" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M182 44l18-16 18 16M182 62l18-16 18 16" strokeWidth="7" />
+          <circle cx="184" cy="112" r="13" /><circle cx="216" cy="112" r="13" /><path d="M184 112l9-22h17l6 22M193 90l9 22h-18M202 112l9-22M188 86h9M211 90l-2-7h7" strokeWidth="4" />
+        </g>
+      </>}
       {id === 'yieldLine' && <>
         <rect x="22" y="0" width="236" height="64" fill="#474f54" />
         <path d="M140 92V240" stroke={YEL} strokeWidth="4" />
@@ -118,6 +133,19 @@ export const Lines = ({ id }: { id: LinesId }) => {
 }
 const Car = ({ x, y, down, color = YEL }: { x: number; y: number; down?: boolean; color?: string }) => (
   <g transform={`translate(${x} ${y}) rotate(${down ? 180 : 0})`}><TopCar color={color} scale={1.3} /></g>
+)
+
+/* ---------- The hand on a pedestrian signal, flashing ---------- */
+
+export const HandLight = () => (
+  <svg viewBox="0 0 160 170" role="img" aria-label="Pedestrian signal with a flashing orange hand" className="art art-signal">
+    <rect x="73" y="146" width="14" height="24" fill="#5d686d" />
+    <rect x="8" y="6" width="144" height="144" rx="14" fill="#17201d" /><rect x="16" y="14" width="128" height="128" rx="8" fill="#2c3437" />
+    <g className="flash" fill="none" stroke="#ff8a1f" strokeWidth="13" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M62 78V42M77 74V32M92 74V34M107 78V46M50 84l12 16" />
+      <path d="M62 78h45v22c0 16-10 24-22 24s-20-6-25-18l-4-12Z" fill="#ff8a1f" />
+    </g>
+  </svg>
 )
 
 /* ---------- Hand signals, seen from behind the car ---------- */

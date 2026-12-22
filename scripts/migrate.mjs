@@ -1,6 +1,8 @@
 // Creates the tables. Runs before every Vercel build and can be run again at any time.
 import { readFileSync } from 'node:fs'
 import pg from 'pg'
+import { BANK } from '../bank/index.ts'
+import { seedBank } from '../server/seed.ts'
 
 const url = process.env.DATABASE_URL_UNPOOLED ?? process.env.DATABASE_URL
 if (!url) {
@@ -15,6 +17,10 @@ if (!url) {
 const strict = url.replace(/([?&]sslmode=)(?:prefer|require|verify-ca)(?=&|$)/, '$1verify-full')
 const client = new pg.Client({ connectionString: strict, connectionTimeoutMillis: 15_000 })
 await client.connect()
-await client.query(readFileSync(new URL('../server/schema.sql', import.meta.url), 'utf8'))
+const schema = readFileSync(new URL('../server/schema.sql', import.meta.url), 'utf8')
+// Builds that run at the same time take turns. "create table if not exists" alone lets two of them clash.
+await client.query(`begin; select pg_advisory_xact_lock(7203646);\n${schema}\ncommit;`)
+// Test builds share the live database, so only a production build may replace questions people are using.
+const bank = await seedBank(client, BANK, process.env.VERCEL_ENV === 'preview')
 await client.end()
-console.log('Database tables are ready.')
+console.log(`Database tables are ready. Question bank ${BANK.version}: ${bank}.`)

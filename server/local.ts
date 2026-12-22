@@ -1,15 +1,42 @@
-import { readFileSync } from 'node:fs'
+import { createHash, randomUUID } from 'node:crypto'
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Plugin } from 'vite'
+import { BANK } from '../bank/index.ts'
 import { handle } from './app.js'
 import { setDb } from './db.js'
 import type { Db } from './db.js'
+import { seedBank } from './seed.js'
 
-/** An in-memory Postgres, so the app runs without any setup. Everything is gone when the server stops. */
-export const memoryDb = async (schema = readFileSync('server/schema.sql', 'utf8')): Promise<Db> => {
+const CACHE = 'node_modules/.cache/permit-trip'
+/** Where the prepared copy is kept. A change to the tables, the bank or PGlite makes a new one. */
+const copyName = () => `${createHash('sha256').update([readFileSync('server/schema.sql', 'utf8'), BANK.version, readFileSync('node_modules/@electric-sql/pglite/package.json', 'utf8')].join()).digest('hex').slice(0, 16)}.tar`
+export const hasCopy = () => existsSync(`${CACHE}/${copyName()}`)
+
+/**
+ * An in-memory Postgres, so the app runs without any setup. Everything is gone when the server stops.
+ * Setting up an empty Postgres takes many seconds, so a copy with the tables and the question bank is kept on disk.
+ */
+export const memoryDb = async (): Promise<Db> => {
   const { PGlite } = await import('@electric-sql/pglite')
+  const name = copyName()
+  const file = `${CACHE}/${name}`
+  if (existsSync(file)) {
+    const lite = new PGlite({ loadDataDir: new Blob([readFileSync(file)]) })
+    await lite.waitReady
+    return lite as unknown as Db
+  }
   const lite = new PGlite()
-  await lite.exec(schema)
+  await lite.exec(readFileSync('server/schema.sql', 'utf8'))
+  await seedBank(lite, BANK)
+  try {
+    mkdirSync(CACHE, { recursive: true })
+    const part = `${CACHE}/${randomUUID()}.part`
+    writeFileSync(part, Buffer.from(await (await lite.dumpDataDir('none')).arrayBuffer()))
+    /* Renaming is all or nothing, so nobody reads half a copy. Then older copies can go. */
+    renameSync(part, file)
+    for (const f of readdirSync(CACHE)) if (f !== name) rmSync(`${CACHE}/${f}`, { force: true })
+  } catch { /* no copy this time: the next start is slow again */ }
   return lite as unknown as Db
 }
 

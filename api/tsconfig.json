@@ -4,5 +4,5 @@
     "strict": true, "skipLibCheck": true, "isolatedModules": true, "noEmit": true
   },
   "include": [".", "../server"],
-  "exclude": ["../server/local.ts"]
+  "exclude": ["../server/local.ts", "../server/seed.ts"]
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { cleanEvent } from '../server/events'
 import { freshState } from '../src/lib/engine'
-import { Browser, PASS, ev, join } from './api-helpers'
+import { Browser, PASS, db, ev, join } from './api-helpers'
 
 describe('progress', () => {
   it('starts an account with the progress already on the device', async () => {
@@ -18,6 +18,11 @@ describe('progress', () => {
     expect(late.status).toBe(409)
     expect(late.json).toMatchObject({ rev: 1, state: { reason: 'A' } })
     expect((await other.post('sync', { rev: 1, state: { ...freshState(), reason: 'B' } })).json).toEqual({ rev: 2 })
+  })
+  it('saves progress that holds characters the database cannot keep', async () => {
+    const { b } = await join()
+    expect((await b.post('sync', { rev: 0, state: { ...freshState(), reason: `a\u0000b half \ud83d whole 🚗 typed \\u0000 \\ud83d` } })).json).toEqual({ rev: 1 })
+    expect((await b.get('me')).json.state.reason).toBe('ab half  whole 🚗 typed \\u0000 \\ud83d')
   })
   it('needs a login', async () => {
     for (const r of [await new Browser().post('sync', {}), await new Browser().get('me'), await new Browser().get('activity'), await new Browser().get('download')]) expect(r.status).toBe(401)
@@ -57,6 +62,15 @@ describe('activity log', () => {
     while (next !== null) { const r: { events: { id: string }[]; next: string | null } = (await b.get(`activity${next ? `?before=${encodeURIComponent(next)}` : ''}`)).json; seen.push(...r.events.map((e) => e.id)); next = r.next }
     expect(seen).toHaveLength(131)
     expect(new Set(seen).size).toBe(131)
+  })
+  it('loses nothing when a page ends in the middle of a millisecond', async () => {
+    const { b, id } = await join()
+    await db.query(`insert into events (user_id, at, type) select $1, '2026-12-22T09:00:00Z'::timestamptz + n * interval '1 microsecond', 'left_early' from generate_series(1, 160) n`, [id])
+    const seen: string[] = []
+    let next: string | null = ''
+    while (next !== null && seen.length < 400) { const r: { events: { id: string; at: string }[]; next: string | null } = (await b.get(`activity${next ? `?before=${encodeURIComponent(next)}` : ''}`)).json; seen.push(...r.events.map((e) => e.id)); next = r.next }
+    expect(new Set(seen).size).toBe(161)
+    expect(seen).toHaveLength(161)
   })
   it('keeps only known events, fields and sensible times', () => {
     const now = Date.parse('2026-12-22T12:00:00Z')
