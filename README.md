@@ -137,7 +137,7 @@ With the dev server running, `/#/gallery` shows every drawing on one page.
 
 Vercel builds every push to `main`. The project needs a Postgres database with `DATABASE_URL` set (Neon from the Vercel Marketplace does this). Each build creates any missing tables first and copies `bank/` into the database when it changed. A production build without a database fails on purpose.
 
-Preview builds use the same database as the live app. They may add tables, but they never replace questions that are already there.
+Preview builds have a database of their own, so live accounts are not there. They create missing tables and fill an empty question bank, but never replace questions that are already there.
 
 ## Where things are
 
