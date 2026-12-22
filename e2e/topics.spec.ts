@@ -23,7 +23,7 @@ test('a topic drill: a miss comes back, gets fixed, and shows up in the score an
   await expect(page.getByRole('button', { name: 'What you missed' })).toBeDisabled()
   await page.getByRole('link', { name: 'Traffic lights' }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'Traffic lights' })).toBeVisible()
-  await expect(page.locator('.fact-rows li')).toHaveCount(factsIn(bank, 'lights').length)
+  await expect(page.locator('.fact-rows > li')).toHaveCount(factsIn(bank, 'lights').length)
   await page.getByRole('button', { name: `Practice ${SHORT}` }).click()
 
   const first = (await saved(page)).drill!
@@ -44,8 +44,8 @@ test('a topic drill: a miss comes back, gets fixed, and shows up in the score an
 
   await expect(page.getByRole('heading', { level: 1, name: `${SHORT - 1} of ${SHORT} on the first try` })).toBeVisible()
   await expect(page.getByText('You fixed the one you missed on the second try.')).toBeVisible()
-  await expect(page.locator('.missed li')).toHaveCount(1)
-  await expect(page.locator('.missed li')).toContainText(missed.q)
+  await expect(page.locator('.missed > ul > li')).toHaveCount(1)
+  await expect(page.locator('.missed > ul > li')).toContainText(missed.q)
   await expect(page.locator('.missed .picked')).toBeVisible()
   const s = await saved(page)
   expect(s.drill).toBeUndefined()
@@ -77,11 +77,11 @@ test('a practice test: 36 questions, the score is saved, and mistakes lead to a 
   expect([...wrong.problems, ...right.problems]).toEqual([])
   await expect(page.getByRole('heading', { level: 1, name: 'You passed test 7' })).toBeVisible()
   await expect(page.getByText('32 of 36. You need 29 to pass.')).toBeVisible()
-  await expect(page.locator('.missed li')).toHaveCount(4)
+  await expect(page.locator('.missed > ul > li')).toHaveCount(4)
   /* A reload keeps the score and the list of misses. */
   await page.reload()
   await expect(page.getByRole('heading', { level: 1, name: 'You passed test 7' })).toBeVisible()
-  await expect(page.locator('.missed li')).toHaveCount(4)
+  await expect(page.locator('.missed > ul > li')).toHaveCount(4)
   await page.getByRole('button', { name: 'Copy my mistakes' }).click()
   await expect(page.getByRole('button', { name: 'Copied' })).toBeVisible()
   expect(await page.evaluate(() => navigator.clipboard.readText())).toContain(factOf(items[0]).say)
@@ -110,7 +110,7 @@ test('the score page comes back after a reload, but not after leaving it or a lo
   await page.goto('/#/topics')
   await finish()
   for (let i = 0; i < 2; i++) { await page.reload(); await expect(score).toContainText(`0 of ${TEST_LEN}`) }
-  await expect(page.locator('.missed li')).toHaveCount(TEST_LEN)
+  await expect(page.locator('.missed > ul > li')).toHaveCount(TEST_LEN)
   await page.getByRole('button', { name: 'Back to topics' }).click()
   await expect(topics).toBeVisible()
   await page.goto('/#/drill')
