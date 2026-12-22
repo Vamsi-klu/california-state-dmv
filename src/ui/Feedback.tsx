@@ -42,7 +42,7 @@ export const Feedback = ({ q, ok, given, run = 0, note, fact, children, next, on
         {/* On a phone this panel covers the answers, so it names the one picked too. Steps show their right order on the card. */}
         {!ok && given && q.kind !== 'order' && <p className="picked"><span>You picked:</span> {given}</p>}
         {!ok && q.kind !== 'order' && <p className="correct"><span>Right answer:</span> {q.kind === 'pick' ? 'the one shown here' : answerText(q)}</p>}
-        {q.why || fact ? <Explain text={q.why ?? fact!.say} /> : rule && <Points of={rule.points} />}
+        {q.why || fact ? <Explain text={q.why ?? fact!.say} /> : rule && <><h3>{rule.title}</h3><Points of={rule.points} /></>}
         {rule && <p className="hook"><strong>Remember:</strong> {rule.hook}</p>}
         {fact?.note && <p className="hook"><strong>Good to know:</strong> {fact.note}</p>}
         {children}

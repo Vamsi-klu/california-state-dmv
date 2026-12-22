@@ -169,9 +169,9 @@ export const safe = [
   rule('d-breakdown', T, 69, 'When your car breaks down',
     [
       'On a freeway: pull to the **right shoulder**',
-      'Get out on the **right side**, away from traffic',
-      'Stalled on the tracks with a train coming? **Get out and run**',
-      'Run away from the tracks, **diagonally toward the train**',
+      'Enough room there? **Stay in the car** with your seat belt on until help comes',
+      'Must you get out? Use the **right side**, away from traffic',
+      'Stalled on the tracks with a train coming? **Get out and run** away from them, **diagonally toward the train**',
       'Then call **911**',
     ],
     'Run toward the train at an angle, because the wreck flies the other way.',

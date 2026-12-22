@@ -19,7 +19,7 @@ export const lights = group('lights', 'Traffic lights', 'Solid, flashing, arrows
     illegal('The arrow is red. You stop fully, see that it is clear, and turn right.', signal('redArrow')),
     mc('You want to turn right and the arrow is red. When may you go?', 'When you get a green light or arrow', 'After a full stop', 'When no cars are coming from the left', signal('redArrow')),
   ]),
-  fact('arrow-with-red', '2.7', 'A green arrow lets you go its way, even while the round light is red. You must be in the right lane for it. The way must be clear.', 'laws/Green Arrow', [
+  fact('arrow-with-red', '2.7', 'A green arrow lets you go its way, even while the round light is red. You must be in the lane for that turn. The way must be clear.', 'laws/Green Arrow', [
     mc('The round light is red, but a green arrow points left. You are in the left turn lane. What may you do?', 'Turn left when the way is clear', 'Stop fully, then turn left', 'Wait until the round light turns green'),
   ]),
   fact('green-arrow', '17.2', 'On a green arrow your turn is protected. Oncoming traffic has a red light.', 'laws/Green Arrow', [

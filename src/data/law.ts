@@ -70,8 +70,9 @@ export const law = [
     ]),
   rule('a-child', T, 66, 'Child seats',
     [
-      '**Under 8**, or under **4 feet 9 inches**: a child restraint in a rear seat',
-      '**Under 2**, under 40 pounds and under 3 feet 4 inches: facing the rear',
+      '**Under 8** years old: a child restraint in a rear seat',
+      'A seat belt is enough at **8 years old**, or at **4 feet 9 inches** tall',
+      '**Under 2**, under 40 pounds and under 3 feet 4 inches: a child seat facing the rear',
     ],
     'Under 2 looks back. Under 8 sits in back.',
     [
@@ -135,9 +136,9 @@ export const law = [
     ]),
   rule('a-sr1', T, 78, 'Reporting a collision to DMV',
     [
-      'Report the collision to DMV within **10 days** (form SR 1)',
-      'Do it if anyone was **hurt or killed**',
-      'Do it if damage is more than **$1,000**',
+      'You **must** report to DMV within **10 days** (form SR 1) if **either** of these is true:',
+      'Anyone was **hurt or killed**',
+      'Damage is more than **$1,000**',
       'It does not matter who caused it',
     ],
     '10 days, $1,000, any injury.',
@@ -148,9 +149,9 @@ export const law = [
     ]),
   rule('a-insurance', T, 76, 'Insurance',
     [
-      'You must carry **proof of insurance**',
-      '**$30,000** for one injury or death',
-      '**$60,000** for more than one person',
+      'Carry **proof of insurance** whenever you drive. The **minimum** cover is:',
+      '**$30,000** for injury or death of one person',
+      '**$60,000** for injury or death of more than one person',
       '**$15,000** for property damage',
       'Crash without insurance, and you can lose your license for up to **4 years**',
     ],

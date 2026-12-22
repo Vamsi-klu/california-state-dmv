@@ -39,6 +39,12 @@ describe('question bank', () => {
   it('says the number in the rule wherever a question asks for one', () => {
     for (const r of RULES) for (const q of r.questions) if (q.kind === 'dial') expect(plain(r.points.join(' ')), q.id).toContain(formatNumber(q.answer))
   })
+  it('says whether all or any count when a bullet point opens a list', () => {
+    for (const r of RULES) for (const [i, p] of r.points.entries()) if (p.endsWith(':')) {
+      expect(i, r.id).toBe(0)
+      expect(p, r.id).toMatch(/any|either|only|these|minimum/)
+    }
+  })
   it('gives every rule two exam-level questions with a note on the tempting mistake', () => {
     for (const r of RULES) {
       const hard = r.questions.filter((q) => q.hard)

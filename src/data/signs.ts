@@ -114,7 +114,7 @@ export const signs = [
       'Red means **stop**',
       'You may turn **right** on a solid red light after a **full stop**',
       'Only if no sign forbids it',
-      'Yield to pedestrians before you turn',
+      'Yield to pedestrians and all traffic before you turn',
     ],
     'Stop, look, yield, then turn. Skipping the stop is the mistake.',
     [

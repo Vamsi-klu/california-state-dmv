@@ -53,7 +53,7 @@ export const lanes = [
     ], lines('yieldLine')),
   rule('l-center', T, 16, 'Center left turn lane',
     [
-      'Use it to prepare for and make a **left turn or U-turn**',
+      'Use the center lane to prepare for and make a **left turn or U-turn**',
       'Never use it for passing or regular driving',
       'Drive in it for only **200 feet**',
     ],
@@ -153,7 +153,7 @@ export const lanes = [
     [
       'Allowed only from a **one-way street onto a one-way street**',
       'Only if no sign forbids it',
-      'Yield to everyone who has the green',
+      '**Stop** first, then yield to everyone who has the green',
     ],
     'One-way to one-way, red is okay.',
     [
@@ -164,6 +164,7 @@ export const lanes = [
     [
       '**Allowed** across a double yellow line',
       '**Allowed** at a green light with no sign against it',
+      'Business district: only at an **intersection** or a marked opening',
       '**Never** in front of a fire station, on a one-way street or at a railroad crossing',
       '**Never** where you cannot see **200 feet** each way',
     ],
@@ -188,8 +189,8 @@ export const lanes = [
     ]),
   rule('l-pass', T, 24, 'Passing safely',
     [
-      '**Never** within **100 feet** of an intersection, bridge, tunnel or railroad crossing',
-      '**Never** near a hill or curve you cannot see past',
+      '**Never pass** within **100 feet** of an intersection, bridge, tunnel or railroad crossing',
+      '**Never pass** near a hill or curve you cannot see past',
       '**Never** drive off the paved road to pass',
       'You may pass on the **right** if the driver ahead is turning left and there is room',
     ],

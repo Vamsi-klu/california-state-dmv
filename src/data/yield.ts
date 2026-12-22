@@ -136,9 +136,9 @@ export const yielding = [
     ], scene({ k: 'hill', order: ['up', 'down'] })),
   rule('y-siren', T, 45, 'Emergency vehicles',
     [
-      'Red lights and a siren? Drive to the **right edge** and **stop** until it passes',
+      'Red lights and a siren? Drive to the **right edge** and **stop** until the vehicle passes',
       'In an intersection? Get through it first',
-      'Never follow within **300 feet** of its siren or lights',
+      'Never follow within **300 feet** of an **emergency vehicle** with its siren or lights on',
     ],
     'Right side, full stop, 300 feet back.',
     [
@@ -196,8 +196,8 @@ export const yielding = [
     ]),
   rule('y-moto', T, 44, 'Motorcycles',
     [
-      'Follow at a **3-second** distance',
-      '**Lane splitting**, riding between lanes, is legal in California',
+      'Follow motorcycles at a **3-second** distance',
+      '**Lane splitting**, a **motorcycle** riding between lanes, is legal in California',
       'Never try to pass a motorcycle in the same lane',
     ],
     'They can share your lane. You cannot share theirs.',

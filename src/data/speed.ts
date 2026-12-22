@@ -16,10 +16,9 @@ export const speed = [
     ]),
   rule('p-max', T, 67, 'Highway speed limits',
     [
-      'Most California highways: **65 mph**',
-      'Two-lane undivided highway: **55 mph**',
-      'Towing a trailer: **55 mph**',
-      'These count unless posted otherwise',
+      'Most California highways: **65 mph** unless posted otherwise',
+      'Two-lane undivided highway: **55 mph** unless posted otherwise',
+      'Towing a trailer: **55 mph** at most, even where cars may drive 65',
     ],
     '65 on the wide one. Two lanes or a trailer, lose ten.',
     [
@@ -44,7 +43,7 @@ export const speed = [
       'The limit is **15 mph** in these three places:',
       'In an **alley**',
       'At a **blind intersection**',
-      'Within **100 feet** of a railroad crossing where you cannot see the tracks for **400 feet** both ways',
+      'Within **100 feet** of tracks with no gates, signal or flagman, if you cannot see **400 feet** down them both ways',
     ],
     'Cannot see much? 15.',
     [
@@ -77,6 +76,7 @@ export const speed = [
     ]),
   rule('p-lights', T, 11, 'When headlights must be on',
     [
+      'Headlights must be on in **any** of these three cases:',
       'From **30 minutes after sunset** to **30 minutes before sunrise**',
       'When you cannot see **1,000 feet**',
       'Whenever you need **wipers** for fog, rain or snow',
@@ -165,6 +165,7 @@ export const speed = [
     ]),
   rule('p-nopark', T, 28, 'Never park here',
     [
+      '**Never park** in any of these places:',
       'On a **sidewalk**, even partly',
       'In front of a **driveway**',
       'In the **striped area** beside a disabled space',
