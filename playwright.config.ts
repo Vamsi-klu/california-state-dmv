@@ -7,6 +7,8 @@ const port = Number(process.env.E2E_PORT ?? 5392)
 export default defineConfig({
   testDir: 'e2e',
   timeout: 90_000,
+  /* Hashing a password is slow on purpose, and slower still on a busy machine. */
+  expect: { timeout: 15_000 },
   fullyParallel: true,
   workers: process.env.CI ? 2 : 4,
   reporter: 'line',

@@ -188,9 +188,11 @@ const Dash = ({ state: s, today, run, openSettings }: { state: State; today: str
 }
 
 const Why = ({ reason, onSave }: { reason?: string; onSave: (r?: string) => void }) => {
-  const [edit, setEdit] = useState(!reason)
+  /* Without a place there is always a form. One can also arrive from another device while this page is open. */
+  const [editing, setEditing] = useState(false)
+  const edit = editing || !reason
   const input = useRef<HTMLInputElement>(null)
-  const save = () => { const v = input.current!.value.trim(); onSave(v || undefined); setEdit(!v) }
+  const save = () => { const v = input.current!.value.trim(); onSave(v || undefined); setEditing(false) }
   return (
     <section className="why">
       <h2>{edit ? 'Where will you drive first?' : 'First drive with your license'}</h2>
@@ -199,7 +201,7 @@ const Why = ({ reason, onSave }: { reason?: string; onSave: (r?: string) => void
           <p>Name one place. We will remind you of it when you feel like stopping.</p>
           <div><input ref={input} defaultValue={reason} maxLength={80} placeholder="Lake Tahoe with my friends" aria-label="Where you will drive first" /><button type="submit" className="go">Save</button></div>
         </form>
-      ) : <Destination onEdit={() => setEdit(true)}>{reason}</Destination>}
+      ) : <Destination onEdit={() => setEditing(true)}>{reason}</Destination>}
     </section>
   )
 }

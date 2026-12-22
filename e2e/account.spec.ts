@@ -141,6 +141,11 @@ test('start over clears every device, and deleting the account removes it', asyn
   await other.goto('/')
   await logIn(other, username)
   await expect(other.getByText('1 of 96 rules known')).toBeVisible()
+  await page.getByLabel('Where you will drive first').fill('Catalina ferry')
+  await page.getByRole('button', { name: 'Save' }).click()
+  await settled(page)
+  await other.reload()
+  await expect(other.locator('.destination')).toContainText('Catalina ferry')
 
   await page.getByRole('button', { name: 'Settings' }).click()
   await page.getByRole('button', { name: 'Start over' }).click()

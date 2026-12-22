@@ -21,7 +21,7 @@ export const Login = ({ note, onIn }: { note?: string; onIn: (a: Account) => voi
   const enter = (user: Account) => { setOpen(true); setTimeout(() => onIn(user), calm() ? 0 : 1150) }
   const submit = async (e: FormEvent) => {
     e.preventDefault()
-    if (busy) return
+    if (busy || open) return
     const f = new FormData(form.current!)
     const get = (k: string) => String(f.get(k) ?? '')
     const username = get('username').trim()
@@ -74,7 +74,7 @@ export const Login = ({ note, onIn }: { note?: string; onIn: (a: Account) => voi
             {guest && mode !== 'recover' && <label className="switch"><input type="checkbox" name="bring" defaultChecked /><span>Keep the progress already on this device</span></label>}
             {error && <p className="alert" role="alert">{error}</p>}
             <div className="actions">
-              <button type="submit" className="go big" disabled={busy}>{busy ? 'One moment' : mode === 'login' ? 'Log in' : mode === 'signup' ? 'Create account' : 'Save new password'}</button>
+              <button type="submit" className="go big" disabled={busy || open}>{busy || open ? 'One moment' : mode === 'login' ? 'Log in' : mode === 'signup' ? 'Create account' : 'Save new password'}</button>
               {mode === 'login' && <button type="button" className="quiet" onClick={() => turn('recover')}>Forgot password</button>}
               {mode === 'recover' && <button type="button" className="quiet" onClick={() => turn('login')}>Back to log in</button>}
             </div>
