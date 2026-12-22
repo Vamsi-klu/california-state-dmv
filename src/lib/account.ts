@@ -17,7 +17,11 @@ export const api = async <T,>(path: string, body?: unknown, keepalive = false): 
     res = await fetch(`/api/${path}`, body === undefined ? { cache: 'no-store' } : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), keepalive })
   } catch { throw new ApiError(0, 'You seem to be offline. Check your connection and try again.') }
   const json = await res.json().catch(() => ({})) as Record<string, unknown>
-  if (!res.ok) throw new ApiError(res.status, typeof json.error === 'string' ? json.error : 'Something went wrong. Try again in a minute.', json)
+  if (!res.ok) {
+    // An error without our own message came from Vercel in front of the app, for example its bot check. It passes, so it counts as busy.
+    if (typeof json.error !== 'string') throw new ApiError(503, 'The site is busy. Try again in a minute.')
+    throw new ApiError(res.status, json.error, json)
+  }
   return json as T
 }
 

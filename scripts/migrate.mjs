@@ -11,7 +11,9 @@ if (!url) {
   console.log('No DATABASE_URL, so no tables were created. Login will not work in this build.')
   process.exit(0)
 }
-const client = new pg.Client({ connectionString: url, connectionTimeoutMillis: 15_000 })
+// The same rule as strictTls in server/db.ts: always check the database's certificate.
+const strict = url.replace(/([?&]sslmode=)(?:prefer|require|verify-ca)(?=&|$)/, '$1verify-full')
+const client = new pg.Client({ connectionString: strict, connectionTimeoutMillis: 15_000 })
 await client.connect()
 await client.query(readFileSync(new URL('../server/schema.sql', import.meta.url), 'utf8'))
 await client.end()
