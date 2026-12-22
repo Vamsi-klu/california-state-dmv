@@ -113,6 +113,16 @@ People sign in with a username and password. Progress follows the account to any
 - There is no email, so each account gets a recovery code for a forgotten password.
 - The activity log records answers, pages, settings and logins. `server/events.ts` lists every event and field it accepts. People can see, download and delete their own log.
 
+## Page views
+
+Vercel Web Analytics counts page views on the live site. The numbers are in the Vercel dashboard, under Analytics.
+
+- Every page of this app comes after a `#` in the address, and Vercel's script only looks at the part before it. So `src/lib/views.ts` reports each page itself, under a name such as `/topics/park`.
+- Vercel stores the page, the time, the site or page the visitor came from, the rough location such as the city, and the kind of browser and device. It sets no cookies, and it can tell visitors apart for one day only.
+- The app reports no username and no answers, and from the address only the name of the page.
+- Someone who pauses measuring on their dashboard in the app is not counted, except on the login page. Their other devices stop once they notice the pause.
+- Local runs send nothing. After `npm run build`, `npm run preview` shows in `window.vaq` what would have been counted.
+
 ## Run it
 
 ```bash
@@ -135,7 +145,7 @@ With the dev server running, `/#/gallery` shows every drawing on one page.
 
 Vercel builds every push to `main`. The project needs a Postgres database with `DATABASE_URL` set (Neon from the Vercel Marketplace does this). Each build creates any missing tables first and copies `bank/` into the database when it changed. A production build without a database fails on purpose.
 
-Preview builds use the same database as the live app. They may add tables, but they never replace questions that are already there.
+Preview builds have a database of their own, so live accounts are not there. They create missing tables and fill an empty question bank, but never replace questions that are already there.
 
 ## Where things are
 

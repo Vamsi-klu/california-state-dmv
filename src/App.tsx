@@ -15,6 +15,7 @@ import { AnsweredContext } from './lib/signals'
 import type { How } from './lib/signals'
 import { setSound } from './lib/sound'
 import { useBank } from './lib/useBank'
+import { pathOf, usePageView } from './lib/views'
 import { Activity } from './screens/Activity'
 import { Drill } from './screens/Drill'
 import { Exam } from './screens/Exam'
@@ -67,6 +68,7 @@ export const App = () => {
   }, []) // eslint-disable-line
 
   const signedOut = useCallback((message?: string) => { remember(null); setNote(message); setUser(null) }, [])
+  usePageView(checking || user ? undefined : '/login')
 
   if (checking) return <Loading className="checking" />
   if (!user) return <Login note={note} onIn={(a) => { history.replaceState(null, '', '#/'); setNote(undefined); setUser(a) }} />
@@ -142,6 +144,8 @@ const Trip = ({ user, onSignedOut }: { user: Account; onSignedOut: (message?: st
   /* Links to a screen that has nothing to show go home. */
   const lost = (route === 'quiz' && !state.session) || (route === 'result' && !last)
   useEffect(() => { if (lost) go('', true) }, [lost, go])
+  /* Pausing the measuring pauses this too. */
+  usePageView(lost || state.signals === 'off' ? undefined : pathOf(route, part, bank?.topics))
 
   const pick = useMemo(() => (id: string) => pickQuestion(state, id, 'coach'), [state])
   const waiting = lessonQueue(state, today, true)

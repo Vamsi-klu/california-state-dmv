@@ -20,7 +20,7 @@ await client.connect()
 const schema = readFileSync(new URL('../server/schema.sql', import.meta.url), 'utf8')
 // Builds that run at the same time take turns. "create table if not exists" alone lets two of them clash.
 await client.query(`begin; select pg_advisory_xact_lock(7203646);\n${schema}\ncommit;`)
-// Test builds share the live database, so only a production build may replace questions people are using.
+// A test build could be connected to the live database, so only a production build may replace questions people are using.
 const bank = await seedBank(client, BANK, process.env.VERCEL_ENV === 'preview')
 await client.end()
 console.log(`Database tables are ready. Question bank ${BANK.version}: ${bank}.`)
