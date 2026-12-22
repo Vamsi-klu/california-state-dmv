@@ -50,7 +50,7 @@ const toRequest = async (req: IncomingMessage): Promise<Request> => {
   return new Request(`http://${req.headers.host}${req.url}`, { method: req.method, headers, body: chunks.length ? Buffer.concat(chunks) : undefined })
 }
 
-/** Serves /api and the production security headers from `vite dev` and `vite preview`. */
+/** Serves /api from `vite dev` and `vite preview`. The preview also gets the production security headers and an empty file for Vercel's page counter, so what would be counted stays in window.vaq. */
 export const localApi = (): Plugin => {
   let ready: Promise<void> | undefined
   const start = () => (ready ??= process.env.DATABASE_URL ? Promise.resolve() : memoryDb().then(setDb))
@@ -71,6 +71,7 @@ export const localApi = (): Plugin => {
     configurePreviewServer(s) {
       const rules = JSON.parse(readFileSync('vercel.json', 'utf8')).headers as { headers: { key: string; value: string }[] }[]
       s.middlewares.use((_req, res, next) => { for (const r of rules) for (const h of r.headers) res.setHeader(h.key, h.value); next() })
+      s.middlewares.use('/_vercel/insights/script.js', (_req, res) => { res.setHeader('Content-Type', 'text/javascript'); res.end() })
       s.middlewares.use(api)
     },
   }

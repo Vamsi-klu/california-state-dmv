@@ -112,6 +112,7 @@ export const Home = (p: Props) => {
       <footer>
         <p>Rules come from the California Driver's Handbook, California Department of Motor Vehicles, licensed under <a href="https://creativecommons.org/licenses/by-nc/4.0/" target="_blank" rel="noreferrer">CC BY-NC 4.0</a>. Questions and explanations are rewritten for practice.</p>
         <p>Your instructor learns from how you answer in this app, such as time and changes of mind. It uses no camera, microphone or location. <a href="#/dashboard">See, pause or erase it</a></p>
+        <p>Vercel, which hosts this app, counts page views with your city, but without your name or answers. <a href="#/dashboard">See what it counts, at the end of your dashboard</a></p>
         <p>This is an independent study tool. It is not run or approved by the DMV. Your progress and activity are saved to your account. <a href="https://www.dmv.ca.gov/portal/file/california-driver-handbook-pdf/" target="_blank" rel="noreferrer">Read the official handbook</a></p>
       </footer>
       {settings && <Settings state={s} user={p.user} status={p.status} today={today} patch={patch} reset={p.reset} onLogout={p.onLogout} onDeleted={p.onDeleted} onActivity={() => p.go('activity')} onClose={() => setSettings(false)} />}

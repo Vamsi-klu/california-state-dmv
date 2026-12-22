@@ -3,7 +3,7 @@ import { localDate } from './engine'
 
 export type Route = '' | 'quiz' | 'lesson' | 'fix' | 'result' | 'notebook' | 'numbers' | 'exam' | 'activity' | 'topics' | 'drill' | 'drive' | 'dashboard'
 const ROUTES: Route[] = ['', 'quiz', 'lesson', 'fix', 'result', 'notebook', 'numbers', 'exam', 'activity', 'topics', 'drill', 'drive', 'dashboard']
-interface Place { route: Route; /** "parking" in #/topics/parking. */ part: string }
+interface Place { route: Route; /** "park" in #/topics/park. */ part: string }
 const read = (): Place => {
   const [r, part = ''] = location.hash.replace(/^#\/?/, '').split('/') as [Route, string?]
   return ROUTES.includes(r) ? { route: r, part } : { route: '', part: '' }

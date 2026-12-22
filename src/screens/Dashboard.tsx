@@ -331,8 +331,9 @@ const YourData = ({ n, paused, onPause, onErase }: { n: number; paused: boolean;
     <section className="your-data">
       <h2>Your data</h2>
       <p><strong>Measured, only inside this app:</strong> what you answer and when, how long it takes, where you tap or point on a question, changes of mind, pauses, scrolling, how long the explanation is open, whether the app is in view, and the kind of screen you use. Each browser gets a random number, to keep its answers in order.</p>
-      <p><strong>Never measured:</strong> camera, microphone, location, other apps and other websites.</p>
-      <p>It is saved in your account, and only used to choose your questions and to fill this page. While measuring is paused, only what you answer and when is saved.</p>
+      <p><strong>Never measured:</strong> camera, microphone, exact location, other apps and what you do on other websites.</p>
+      <p>It is saved in your account, and only used to choose your questions and to fill this page. While measuring is paused, only what you answer and when is saved. Your activity log goes on.</p>
+      <p><strong>Page views:</strong> Vercel, which hosts this app, stores which page is opened and when, the website or page you came from, roughly where you are, such as the city, and your kind of browser and device. It gets no name and no answers with that. Pausing stops this too, except on the login page. Your other devices stop once they notice the pause. Page views cannot be downloaded or erased here.</p>
       <div className="actions">
         <button type="button" className="quiet" aria-pressed={paused} onClick={() => onPause(!paused)}>{paused ? 'Start measuring again' : 'Pause measuring'}</button>
         {n > 0 && <a className="quiet" href="/api/signals" download>Download it as a spreadsheet</a>}
