@@ -245,7 +245,7 @@ test('no screen scrolls sideways, and lost links go home', async ({ page }) => {
   for (const [i, r] of RULES.entries()) if (i % 3 === 0) s = record(s, r.questions.at(-1)!.id, false, '2026-12-20', 'quiz', 'Something long enough to wrap on a small phone screen')
   s = { ...s, exams: [{ on: '2026-12-20', right: 30, total: 36 }] }
   await signIn(page, s)
-  for (const h of ['', 'notebook', 'numbers', 'exam', 'fix', 'lesson', 'activity']) {
+  for (const h of ['', 'notebook', 'numbers', 'exam', 'fix', 'lesson', 'activity', 'rules', 'rules/a-crash']) {
     await page.goto(`/#/${h}`); await page.reload()
     await expect(page.locator('main')).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), h).toBeLessThanOrEqual(0)

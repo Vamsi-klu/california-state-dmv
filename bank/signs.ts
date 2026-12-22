@@ -133,7 +133,7 @@ export const rules = group('rules', 'Stop, yield and rule signs', 'Red signs and
   fact('no-u-turn', '1.12 20.31', 'A U-shaped arrow behind a red line means no U-turn.', 'laws/Red Circle with a Red Line Through It', [
     mc('What does this sign mean?', 'No U-turn', 'No left turn', 'Sharp turn ahead', road('no-u-turn')),
   ]),
-  fact('red-circle', '3.24', 'A red circle with a red line through it means you may not do what the picture shows.', 'laws/Red Circle with a Red Line Through It', [
+  fact('red-circle', '3.24', 'A red circle with a red line means no. You may not do what the picture shows.', 'laws/Red Circle with a Red Line Through It', [
     mc('A sign shows a picture inside a red circle with a line through it. What does it mean?', 'You may not do what the picture shows', 'You may do it after you yield', 'Do it with extra care', road('no-left')),
   ]),
   fact('no-turn-on-red', '1.14 14.26', 'Wait for green. You may not turn while the light is red, even after a full stop.', 'roads/Right Turn Against a Red Light', [
@@ -173,7 +173,7 @@ export const rules = group('rules', 'Stop, yield and rule signs', 'Red signs and
   fact('center-lane-sign', '5.22 20.36', 'This center lane is for turning left from either direction. You may also start a U-turn from it.', 'roads/Center Left Turn Lanes', [
     mc('What may you do from the lane this sign describes?', 'Turn left or make a U-turn', 'Turn left, but never make a U-turn', 'Pass slower vehicles', road('center-lane')),
   ], { note: 'The practice site accepts only "make left turns". California\'s handbook says left turns and U-turns.' }),
-  fact('diamond-lane-sign', '2.26 15.11', 'A white diamond means the lane is reserved, usually for carpools with the posted number of people.', 'roads/Carpool/High-Occupancy Vehicle (HOV) Lanes', [
+  fact('diamond-lane-sign', '2.26 15.11', 'A white diamond means the lane is reserved. It is usually for carpools with the posted number of people.', 'roads/Carpool/High-Occupancy Vehicle (HOV) Lanes', [
     mc('What does the diamond on this sign mean?', 'The lane is reserved for certain vehicles', 'The lane is closed for repairs', 'The lane is only for passing', road('hov')),
   ]),
 ])

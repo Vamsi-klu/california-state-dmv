@@ -5,7 +5,7 @@ import { LESSON_CAP } from '../lib/engine'
 import type { ConceptState } from '../lib/engine'
 import type { How } from '../lib/signals'
 import { buzz, play } from '../lib/sound'
-import { Back, Petals } from '../ui/bits'
+import { Back, Petals, StepBack } from '../ui/bits'
 import { Feedback } from '../ui/Feedback'
 import { QuestionCard } from '../ui/QuestionCard'
 import { TeachCard } from '../ui/TeachCard'
@@ -29,6 +29,8 @@ export const Lesson = ({ ids, concepts, pick, onProve, done, onMore, onLeave }: 
   const [cards, setCards] = useState<Card[]>(() => ids.slice(0, LESSON_CAP).map((id) => card(id, 0)))
   const [total] = useState(cards.length)
   const [q, setQ] = useState<Question>()
+  /** Went back from the question to read the rule again. The question stays the same. */
+  const [reading, setReading] = useState(false)
   const [result, setResult] = useState<boolean>()
   const [given, setGiven] = useState('')
   const [fixed, setFixed] = useState(0)
@@ -71,12 +73,13 @@ export const Lesson = ({ ids, concepts, pick, onProve, done, onMore, onLeave }: 
         <Back onClick={onLeave}>Leave</Back>
         <ol className="cones" aria-label={`${fixed} of ${total} fixed`}>{Array.from({ length: total }, (_, i) => <li key={i} className={i < fixed ? 'fixed' : ''} />)}</ol>
       </header>
-      {!q
-        ? <TeachCard key={`${now.id}-${now.tries}`} id={now.id} missed={now.missed} button="Got it, test me" onNext={() => { setQ(pick(now.id)); window.scrollTo(0, 0) }} />
+      {!q || reading
+        ? <TeachCard key={`${now.id}-${now.tries}`} id={now.id} missed={now.missed} button={q ? 'Back to the question' : 'Got it, test me'} onNext={() => { if (!q) setQ(pick(now.id)); setReading(false); window.scrollTo(0, 0) }} />
         : (
           <>
             <QuestionCard key={`${q.id}-${now.tries}`} q={q} result={result} onAnswer={(ok, given, ms, how) => { play(ok ? 'right' : 'wrong'); buzz(ok); setResult(ok); setGiven(given); onProve(q.id, ok, given, ms, how) }} />
             {result !== undefined && <Feedback q={q} ok={result} given={given} note={result ? 'Fixed.' : now.tries < 2 ? 'We will come back to this one in a minute.' : 'This one waits for your next coaching session.'} next="Next" onNext={next} />}
+            {result === undefined && <div className="step-row"><StepBack onClick={() => { track('rule_opened', { rule: now.id }); setReading(true); window.scrollTo(0, 0) }}>Back to the rule</StepBack></div>}
           </>
         )}
       {!q && done.label !== 'Back home' && <button type="button" className="quiet skip" onClick={() => { track('coaching_skipped'); done.go() }}>Skip coaching for now</button>}

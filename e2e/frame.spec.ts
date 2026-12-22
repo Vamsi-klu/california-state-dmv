@@ -105,11 +105,10 @@ test('logging out keeps answers that could not be sent', async ({ page }) => {
   await settled(page)
   await next(page)
   await page.goto('/#/')
-  await page.getByRole('button', { name: 'Settings' }).click()
   await page.getByRole('button', { name: 'Log out', exact: true }).click()
-  await expect(page.getByRole('alert')).toContainText('some progress is not saved yet')
+  await expect(page.getByRole('dialog', { name: 'You are still logged in' })).toContainText('some progress is not saved yet')
   await page.unroute('**/api/learn*')
-  await page.getByRole('button', { name: 'Log out', exact: true }).click()
+  await page.getByRole('button', { name: 'Try again' }).click()
   await expect(page.getByText('You are logged out.')).toBeVisible()
 })
 

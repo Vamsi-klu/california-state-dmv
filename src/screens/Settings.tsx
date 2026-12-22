@@ -3,15 +3,19 @@ import type { FormEvent } from 'react'
 import { ApiError, api, useTrack } from '../lib/account'
 import type { Account, SyncStatus } from '../lib/account'
 import type { State } from '../lib/engine'
+import { setTheme, useTheme } from '../lib/theme'
+import type { Theme } from '../lib/theme'
 import { CodeBox } from '../ui/bits'
 
 interface Props { state: State; user: Account; status: SyncStatus; today: string; patch: (p: Partial<State>) => void; reset: () => void; onLogout: (everywhere: boolean) => Promise<void>; onDeleted: () => void; onActivity: () => void; onClose: () => void }
 
+const THEMES: [Theme, string][] = [['auto', 'Same as device'], ['light', 'Light'], ['dark', 'Dark']]
 const STATUS: Record<SyncStatus, string> = { saved: 'All progress is saved to your account.', saving: 'Saving.', offline: 'Offline. Your progress is on this device and will be saved when you reconnect.', failed: 'Not saved yet. Your progress is on this device, and the app tries again soon.' }
 
 export const Settings = ({ state, user, status, today, patch, reset, onLogout, onDeleted, onActivity, onClose }: Props) => {
   const ref = useRef<HTMLDialogElement>(null)
   const track = useTrack()
+  const { theme } = useTheme()
   const [panel, setPanel] = useState<'' | 'password' | 'code' | 'reset' | 'delete'>('')
   const [code, setCode] = useState('')
   const [msg, setMsg] = useState('')
@@ -27,6 +31,12 @@ export const Settings = ({ state, user, status, today, patch, reset, onLogout, o
     <dialog ref={ref} onClose={onClose} onClick={(e) => { if (e.target === ref.current) ref.current?.close() }} aria-labelledby="settings-title">
       <div className="sheet">
         <h2 id="settings-title">Settings</h2>
+        <div className="field">
+          <p id="theme-label" className="label">Theme</p>
+          <div className="legs light" role="radiogroup" aria-labelledby="theme-label">
+            {THEMES.map(([t, name]) => <label key={t}><input type="radio" name="theme" checked={theme === t} onChange={() => { setTheme(t); track('setting_changed', { name: 'theme', value: name.toLowerCase() }) }} /><span><b>{name}</b></span></label>)}
+          </div>
+        </div>
         <label className="field">Test date<input type="date" min={today} value={state.testDate ?? ''} onChange={(e) => change('test date', e.target.value || 'none', { testDate: e.target.value || undefined })} /></label>
         <label className="switch"><input type="checkbox" checked={state.driveAhead} onChange={(e) => change('drive ahead', e.target.checked ? 'on' : 'off', { driveAhead: e.target.checked })} /><span>Drive ahead<small>Open the next day without waiting for tomorrow.</small></span></label>
         <label className="switch"><input type="checkbox" checked={state.sound} onChange={(e) => change('sound', e.target.checked ? 'on' : 'off', { sound: e.target.checked })} /><span>Sound and vibration</span></label>

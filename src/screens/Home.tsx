@@ -4,7 +4,6 @@ import { RULES } from '../data'
 import { DAYS, addDays, bestTest, currentDay, dayStatus, daysBetween, lessonQueue, openingLesson, passedTest, pieces, planFor, readiness, solidCount, streak, tripDone } from '../lib/engine'
 import type { DayNo, State } from '../lib/engine'
 import { useTrack } from '../lib/account'
-import type { Account, SyncStatus } from '../lib/account'
 import { missedFacts, tally } from '../lib/bank'
 import type { Loaded } from '../lib/bank'
 import type { Route } from '../lib/hooks'
@@ -14,19 +13,17 @@ import { EARLY, between, pct } from '../lib/say'
 import { reminderFile } from '../lib/reminders'
 import { Gauge } from '../ui/bits'
 import { HiddenPostcard, Postcard, SideCar } from '../ui/Postcard'
-import { Settings } from './Settings'
 
 interface Props {
-  state: State; user: Account; status: SyncStatus; today: string; patch: (p: Partial<State>) => void; drive: () => void; go: (r: Route) => void
+  state: State; today: string; patch: (p: Partial<State>) => void; drive: () => void; go: (r: Route) => void
   ins: Instructor & { forecast?: Forecast }; bank?: Loaded
-  reset: () => void; onLogout: (everywhere: boolean) => Promise<void>; onDeleted: () => void; onDropExam: () => void
+  onSettings: () => void; onDropExam: () => void
 }
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 
 export const Home = (p: Props) => {
   const { state: s, today, patch } = p
-  const [settings, setSettings] = useState(false)
   const track = useTrack()
   const day = currentDay(s)
   const over = tripDone(s)
@@ -52,13 +49,6 @@ export const Home = (p: Props) => {
       <main className="home">
         <section className="stage">
           <Postcard day={show} />
-          <header className="topbar">
-            <strong>Permit Road Trip</strong>
-            <nav>
-              <button type="button" onClick={() => { patch({ sound: !s.sound }); track('setting_changed', { name: 'sound', value: s.sound ? 'off' : 'on' }) }} aria-pressed={s.sound}>{s.sound ? 'Sound on' : 'Sound off'}</button>
-              <button type="button" onClick={() => setSettings(true)}>Settings</button>
-            </nav>
-          </header>
           <div className="gantry">
             <div className="guide-sign">
               {!over && <span className="exit-tab">Day {show} of 7</span>}
@@ -95,13 +85,14 @@ export const Home = (p: Props) => {
           </ol>
         </section>
 
-        <Dash state={s} bank={p.bank} today={today} run={run} openSettings={() => setSettings(true)} />
+        <Dash state={s} bank={p.bank} today={today} run={run} openSettings={p.onSettings} />
         <Why reason={s.reason} onSave={(reason) => { patch({ reason }); track('destination_saved') }} />
         <Remind first={doneToday || over ? addDays(today, 1) : today} count={over ? 3 : 8 - day} />
 
         <section className="more">
           <h2>When you want extra practice</h2>
           <div>
+            <a href="#/rules"><h3>Rule book</h3><p>All {RULES.length} rules as short bullet points, with a search.</p></a>
             <a href="#/notebook"><h3>Mistakes notebook</h3><p>{plural(waiting + (p.bank ? missedFacts(p.bank, s).length : 0), 'thing')} to fix, and what you know so far.</p></a>
             <a href="#/numbers"><h3>Numbers to know</h3><p>32 flip cards for speeds, distances and deadlines.</p></a>
             <a href="#/activity"><h3>Your activity</h3><p>Every answer, page and login on your account.</p></a>
@@ -114,7 +105,6 @@ export const Home = (p: Props) => {
         <p>Your instructor learns from how you answer in this app, such as time and changes of mind. It uses no camera, microphone or location. <a href="#/dashboard">See, pause or erase it</a></p>
         <p>This is an independent study tool. It is not run or approved by the DMV. Your progress and activity are saved to your account. <a href="https://www.dmv.ca.gov/portal/file/california-driver-handbook-pdf/" target="_blank" rel="noreferrer">Read the official handbook</a></p>
       </footer>
-      {settings && <Settings state={s} user={p.user} status={p.status} today={today} patch={patch} reset={p.reset} onLogout={p.onLogout} onDeleted={p.onDeleted} onActivity={() => p.go('activity')} onClose={() => setSettings(false)} />}
     </>
   )
 }

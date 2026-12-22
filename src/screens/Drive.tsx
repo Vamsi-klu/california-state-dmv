@@ -10,9 +10,11 @@ import { testWhen } from '../lib/instructor'
 import type { Core, Forecast, Instructor, Pick } from '../lib/instructor'
 import type { How } from '../lib/signals'
 import { buzz, play } from '../lib/sound'
-import { Back, VisualView } from '../ui/bits'
+import { Back, StepBack, VisualView } from '../ui/bits'
 import { Feedback } from '../ui/Feedback'
 import { useFresh } from '../ui/fresh'
+import { sentences } from '../lib/points'
+import { Explain, Points } from '../ui/Points'
 import { Postcard, SideCar } from '../ui/Postcard'
 import { QuestionCard } from '../ui/QuestionCard'
 import { TeachCard } from '../ui/TeachCard'
@@ -133,6 +135,7 @@ export const Drive = ({ ins, bank, error, onRetry, state, onAnswer, onMet, onSta
           : <TeachCard key={asked} id={q.concept} button="Got it, test me" onNext={() => { setRead(true); window.scrollTo(0, 0) }} />
         : <>
           <QuestionCard key={asked} q={q} result={result} onAnswer={answer} />
+          {result === undefined && pick.taught && <div className="step-row"><StepBack onClick={() => { setRead(false); window.scrollTo(0, 0) }}>Back to the rule</StepBack></div>}
           {result !== undefined && (
             <Feedback q={q} ok={result} given={given} run={run} fact={fact} next={leg.length >= LEG ? 'Rest stop' : 'Next'} onNext={next}>
               {step && <Shift when={when} before={held} now={mind.brain.know(pick.d.unit, ins.test)} ok={result} onGuess={pick.taught ? undefined : () => { const more = core.guessed(); if (more) setStep({ ...more }); return !!more }} />}
@@ -162,12 +165,22 @@ const Meet = ({ onGo, onBack }: { onGo: () => void; onBack: () => void }) => (
   </main>
 )
 
-const Show = ({ picture, title, say, note, onNext }: { picture?: Visual; title: string; say: string; note?: string; onNext: () => void }) => (
-  <section className="teach">
-    {picture && <div className="visual"><VisualView v={picture} demo /></div>}
-    <div className="teach-text"><p className="small">{title}</p><h1 id="rule-text">{say}</h1>{note && <p>{note}</p>}<button type="button" className={`go ${useFresh()}`} autoFocus aria-describedby="rule-text" onClick={onNext}>Got it, test me</button></div>
-  </section>
-)
+/** One thing the 20 tests ask about, before the question on it. The first sentence says what it is, and the rest are bullet points. */
+const Show = ({ picture, title, say, note, onNext }: { picture?: Visual; title: string; say: string; note?: string; onNext: () => void }) => {
+  const [first, ...rest] = sentences(say)
+  return (
+    <section className="teach">
+      {picture && <div className="visual"><VisualView v={picture} demo /></div>}
+      <div className="teach-text">
+        <p className="small">{title}</p>
+        <h1 id="rule-text">{first}</h1>
+        {rest.length > 0 && <div id="rule-more"><Points of={rest} /></div>}
+        {note && <Explain text={note} />}
+        <button type="button" className={`go ${useFresh()}`} autoFocus aria-describedby={rest.length ? 'rule-text rule-more' : 'rule-text'} onClick={onNext}>Got it, test me</button>
+      </div>
+    </section>
+  )
+}
 
 /** What this one answer changed, looking ahead to test day. */
 interface ShiftProps {

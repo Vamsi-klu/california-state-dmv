@@ -1,9 +1,10 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { ApiError, api, clearGuest, guestProgress, settle } from '../lib/account'
 import type { Account, SignedIn } from '../lib/account'
 import { CodeBox } from '../ui/bits'
 import { Postcard, SideCar } from '../ui/Postcard'
+import { ThemeButton } from '../ui/SiteBar'
 
 type Mode = 'login' | 'signup' | 'recover'
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -17,6 +18,7 @@ export const Login = ({ note, onIn }: { note?: string; onIn: (a: Account) => voi
   const [guest] = useState(guestProgress)
   const [saveCode, setSaveCode] = useState<{ code: string; user: Account }>()
   const form = useRef<HTMLFormElement>(null)
+  useEffect(() => { document.title = 'Log in | Permit Road Trip' }, [])
 
   const enter = (user: Account) => { setOpen(true); setTimeout(() => onIn(user), calm() ? 0 : 1150) }
   const submit = async (e: FormEvent) => {
@@ -39,6 +41,7 @@ export const Login = ({ note, onIn }: { note?: string; onIn: (a: Account) => voi
 
   return (
     <main className={`login ${open ? 'open' : ''}`}>
+      <div className="login-theme"><ThemeButton /></div>
       <section className="stage">
         <Postcard day={2} />
         <div className="gantry"><div className="guide-sign"><h1>Permit Road Trip</h1><p>Seven days to your California permit</p></div></div>

@@ -63,6 +63,8 @@ export const keys = (id: string) => ({
   state: `trip:${id}:state`, rev: `trip:${id}:rev`, dirty: `trip:${id}:dirty`, events: `trip:${id}:events`,
   /* The instructor: what it learned, and answers still to be sent, a list for each time the app was opened. */
   mind: `trip:${id}:mind`, signals: `trip:${id}:signals:`,
+  /* The rule last open in the rule book, to go on from there. */
+  rule: `trip:${id}:rule`,
 })
 
 export const remembered = (): Account | null => {

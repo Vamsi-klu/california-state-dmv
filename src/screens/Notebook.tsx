@@ -9,10 +9,11 @@ import type { State } from '../lib/engine'
 import { mistakesText } from '../lib/share'
 import { Back, HandbookLink } from '../ui/bits'
 import { FactRow } from '../ui/FactRow'
+import { Points } from '../ui/Points'
 
 const Row = ({ r, extra }: { r: Rule; extra?: string }) => {
   const track = useTrack()
-  return <details onToggle={(e) => { if (e.currentTarget.open) track('rule_opened', { rule: r.id }) }}><summary>{r.title}{extra && <span>{extra}</span>}</summary><p>{r.rule}</p><p><strong>Remember:</strong> {r.hook}</p><HandbookLink page={r.page} /></details>
+  return <details onToggle={(e) => { if (e.currentTarget.open) track('rule_opened', { rule: r.id }) }}><summary>{r.title}{extra && <span>{extra}</span>}</summary><Points of={r.points} /><p><strong>Remember:</strong> {r.hook}</p><HandbookLink page={r.page} /></details>
 }
 
 interface Props {

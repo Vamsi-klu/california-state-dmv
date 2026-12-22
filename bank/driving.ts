@@ -15,7 +15,7 @@ const CURB = 'roads2/Parking at Colored Curbs'
 const curbs = { k: 'curbs' as const }
 
 export const speed = group('speed', 'Speed limits', 'The numbers, and when the number is too fast', [
-  fact('basic-speed', '5.28 7.5 16.21 9.35 15.16 9.25 19.4', 'The Basic Speed Law: never drive faster than is safe for current conditions, whatever the sign says.', SPEED, [
+  fact('basic-speed', '5.28 7.5 16.21 9.35 15.16 9.25 19.4', 'The Basic Speed Law: never drive faster than is safe for current conditions. That counts whatever the sign says.', SPEED, [
     mc('What does California\'s Basic Speed Law say?', 'Never drive faster than is safe right now', 'Always drive at the posted speed limit', 'Keep up with the cars around you'),
     illegal('The limit is 55 and it is pouring. You drive 55 because the sign allows it.'),
     mc('What should decide your speed, even below the posted limit?', 'The road, the weather and the traffic', 'How late you are', 'The speed of the fastest car'),
@@ -54,10 +54,10 @@ export const speed = group('speed', 'Speed limits', 'The numbers, and when the n
     dial('What is the speed limit at a blind intersection?', 15, 'mph', [5, 65, 5], [20, 25]),
     mc('There are no stop signs, and you cannot see cross traffic until you are almost there. What is the limit?', '15 mph', '20 mph', '25 mph'),
   ]),
-  fact('blind-what', '19.5', 'An intersection is blind when it has no stop signs and you cannot see cross traffic for the last 100 feet.', 'laws2/Blind Intersections', [
+  fact('blind-what', '19.5', 'An intersection is blind when two things are true. It has no stop signs. You cannot see cross traffic for the last 100 feet.', 'laws2/Blind Intersections', [
     mc('No stop signs, and trees hide the side street until you are almost there. What is this intersection called?', 'Blind', 'Open', 'Controlled'),
   ], { note: 'The handbook only says "no stop signs at any corner". The 100 feet comes from the Vehicle Code, and the practice tests use it.' }),
-  fact('rail-15', '3.11 6.16 12.2 13.4 17.6', 'Within 100 feet of tracks with no gates, signals or flagman, go 15 mph at most if you cannot see 400 feet down the tracks both ways.', RAIL, [
+  fact('rail-15', '3.11 6.16 12.2 13.4 17.6', 'Go 15 mph at most near tracks you cannot see well. That means within 100 feet of the tracks, when you cannot see 400 feet down them both ways. It counts where there are no gates, signals or flagman.', RAIL, [
     dial('A railroad crossing has no gates or lights, and you cannot see 400 feet down the tracks. What is the limit?', 15, 'mph', [5, 65, 5], [20, 25]),
     mc('A railroad crossing has no warnings at all. How far down the tracks must you see to go faster than 15 mph?', '400 feet, both ways', '100 feet, both ways', '200 feet, one way'),
   ]),
@@ -91,14 +91,14 @@ export const space = group('space', 'Space, scanning and tailgaters', 'Where to 
   fact('too-close', '14.7', 'Following too closely leaves you no time to react.', TAIL, [
     mc('Which of these should you not do?', 'Follow the car ahead closely', 'Scan the road around you', 'Leave space ahead of you'),
   ]),
-  fact('more-space', '13.17 12.10', 'Leave extra space on slippery roads, when someone tailgates you, and when the driver behind you wants to pass.', 'safe/Slippery Roads', [
+  fact('more-space', '13.17 12.10', 'Leave extra space on slippery roads. Leave extra space when someone tailgates you. Leave extra space when the driver behind you wants to pass.', 'safe/Slippery Roads', [
     mc('When do you need more space ahead of you than usual?', 'When the road is slippery', 'When you drive in the left lane', 'When the car ahead is small'),
   ]),
   fact('tailgated-space', '11.31 14.17 19.33', 'When someone tailgates you, open more space in front of you. Then you never have to brake hard.', TAIL, [
     mc('Someone is too close behind you. What do you do with the space in front of you?', 'Make it bigger', 'Make it smaller', 'Keep it the same'),
     mc('What should you never do when someone tailgates you?', 'Brake suddenly', 'Move to the right lane', 'Leave more space ahead'),
   ]),
-  fact('tailgated-move', '18.6 18.16 11.1', 'Keep your course and speed, then move right when it is safe and let the tailgater pass.', TAIL, [
+  fact('tailgated-move', '18.6 18.16 11.1', 'Keep your course and speed. Then move right when it is safe, and let the tailgater pass.', TAIL, [
     mc('A driver is following you much too closely. What does California\'s handbook say to do?', 'Hold your speed, then move right when safe', 'Slow to a crawl until they go around you', 'Speed up until there is space behind you'),
     mc('Someone tailgates you on a road with two lanes going your way. What is your best move?', 'Change to the right lane and let them by', 'Stay where you are and slow to a crawl', 'Brake once, hard, so they back off'),
   ], { note: 'The practice site also accepts slowing down gradually. The handbook says to keep your speed, then move right.' }),
@@ -177,7 +177,7 @@ export const passing = group('passing', 'Passing, lanes and freeways', 'Moving o
   fact('pass-left', '14.5', 'As a rule, pass on the left.', HOW, [
     mc('On which side do you normally pass?', 'The left', 'The right', 'Whichever side is open'),
   ]),
-  fact('pass-right', '17.12 3.31 9.16 17.36', 'You may pass on the right when the driver ahead is turning left and there is room on the road.', HOW, [
+  fact('pass-right', '17.12 3.31 9.16 17.36', 'You may pass on the right when the driver ahead is turning left. There must be room on the road.', HOW, [
     legal('The car ahead is waiting to turn left. There is room on the pavement, so you pass on its right.'),
     mc('When may you pass on the right on a two-lane road?', 'When the car ahead is turning left', 'When the car ahead is turning right', 'When the shoulder is wide enough'),
   ]),
@@ -185,7 +185,7 @@ export const passing = group('passing', 'Passing, lanes and freeways', 'Moving o
     illegal('The shoulder is wide and flat. You drive onto it to get past a slow truck.'),
     mc('When may you leave the paved road to pass?', 'Never', 'When the shoulder is wide', 'When the car ahead turns left'),
   ]),
-  fact('no-pass', '7.7 13.9 1.26', 'Do not pass on a hill or curve you cannot see past, or within 100 feet of an intersection.', PASS, [
+  fact('no-pass', '7.7 13.9 1.26', 'Do not pass on a hill or curve you cannot see past. Do not pass within 100 feet of an intersection.', PASS, [
     dial('You may not pass within how many feet of an intersection?', 100, 'feet', [50, 500, 50], [50, 300]),
     mc('Where is passing illegal?', 'On a hill you cannot see over', 'On a one-way street', 'On a road with two lanes your way'),
   ]),

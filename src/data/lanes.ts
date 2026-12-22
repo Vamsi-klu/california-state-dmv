@@ -4,7 +4,12 @@ const T = 'lanes' as const
 
 export const lanes = [
   rule('l-yellow', T, 13, 'Yellow center lines',
-    'Yellow lines separate traffic going in opposite directions. A broken line on your side means you may pass when safe. A solid line on your side means do not pass. You may cross one set of double yellow lines to turn left into a driveway or private road, or to make a U-turn.',
+    [
+      'Yellow lines separate traffic going in **opposite directions**',
+      '**Broken line** on your side: you may pass when safe',
+      '**Solid line** on your side: do not pass',
+      '**One set of double yellow lines**: you may cross it to turn left into a driveway or private road, or to make a U-turn',
+    ],
     'Broken line, break out. Solid line, stay put.',
     [
       mc('When may you cross a set of double solid yellow lines?', 'To turn left into a driveway', 'To pass a slow truck', 'Whenever nobody is coming', lines('doubleYellow')),
@@ -12,14 +17,23 @@ export const lanes = [
       illegal('The solid yellow line is on your side. You cross it to pass a slow car.', lines('solidYours')),
     ], lines('doubleYellow')),
   rule('l-barrier', T, 13, 'Double double yellow',
-    'Two sets of solid double yellow lines two or more feet apart count as a barrier. Do not drive over them, turn left across them or make a U-turn across them, except at marked openings.',
+    [
+      'Two sets of solid double yellow lines, **2 feet or more apart**, count as a **barrier**',
+      'Do not drive over them',
+      'No left turns or U-turns across them',
+      'Cross only at **marked openings**',
+    ],
     'Four yellow lines, think of a wall.',
     [
       mc('Two sets of solid double yellow lines, two or more feet apart, count as:', 'A barrier you may not cross', 'A shared left turn lane', 'A passing zone', lines('barrier')),
       illegal('You turn left across these lines to reach a gas station.', { ...lines('barrier'), why: 'One set of double yellow lines, you may turn across. Two sets are a barrier.' }),
     ], lines('barrier')),
   rule('l-white', T, 14, 'White lane lines',
-    'White lines separate lanes going the same direction. Broken white lines may be crossed when safe. Never change lanes over double solid white lines.',
+    [
+      'White lines separate lanes going the **same direction**',
+      '**Broken white line**: you may cross it when safe',
+      '**Double solid white lines**: never change lanes over them',
+    ],
     'White: same way. Two solid whites: no way.',
     [
       mc('Broken white lines separate:', 'Lanes going the same direction', 'Lanes going opposite directions', 'The road from the shoulder', lines('dashedWhite')),
@@ -27,28 +41,44 @@ export const lanes = [
       mc('You are next to double solid white lines and want to change lanes. When can you?', 'When you reach a single broken white line', 'As soon as the lane is clear', 'After signaling for five seconds', lines('doubleWhite')),
     ], lines('doubleWhite')),
   rule('l-yieldline', T, 14, 'White triangles on the road',
-    'A line of solid white triangles is a yield line. It shows where to yield or stop. The triangles point toward approaching vehicles.',
+    [
+      'A line of solid white triangles is a **yield line**',
+      'It shows where to yield or stop',
+      'The triangles point toward approaching vehicles',
+    ],
     'Shark teeth pointing at you: let others through.',
     [
       mc('What does this row of white triangles show?', 'Where to yield or stop', 'Where a speed bump starts', 'Where passing is allowed', lines('yieldLine')),
       mc('Which way do the triangles on a yield line point?', 'Toward approaching vehicles', 'Toward the exit', 'Toward the shoulder'),
     ], lines('yieldLine')),
   rule('l-center', T, 16, 'Center left turn lane',
-    'Use the center lane to prepare for and make a left turn or U-turn. It is not for passing or regular driving. You may drive in it for only 200 feet.',
+    [
+      'Use it to prepare for and make a **left turn or U-turn**',
+      'Never use it for passing or regular driving',
+      'Drive in it for only **200 feet**',
+    ],
     '200 feet, then turn. It is a waiting room, not a road.',
     [
       dial('How far may you drive in a center left turn lane?', 200, 'feet', [50, 500, 50], [100, 300], lines('centerTurn')),
       mc('What is this center lane for?', 'Starting a left turn or U-turn', 'Passing slower cars', 'Driving when other lanes are full', lines('centerTurn')),
     ], lines('centerTurn')),
   rule('l-hov', T, 15, 'Carpool lanes',
-    'A diamond on the road marks a carpool (HOV) lane. You need the posted number of people, a qualifying decal, or a motorcycle. Enter and exit only at the marked openings.',
+    [
+      'A **diamond** on the road marks a carpool (HOV) lane',
+      'To use it you need the **posted number of people**, a **qualifying decal** or a **motorcycle**',
+      'Enter and exit only at the **marked openings**',
+    ],
     'Diamonds are for company, or for motorcycles.',
     [
       mc('What does the diamond painted on this lane mean?', 'It is a carpool (HOV) lane', 'It is a truck lane', 'It is a bike lane', lines('hov')),
       legal('You ride a motorcycle alone in the carpool lane. No sign says otherwise.', { ...lines('hov'), why: 'Motorcycles may use HOV lanes unless a sign says they cannot.' }),
     ], lines('hov')),
   rule('l-turnout', T, 16, 'Turnouts',
-    'On a two-lane road where passing is unsafe, you must use a turnout to let others by when you are driving slowly and five or more vehicles are following you.',
+    [
+      'You are on a **two-lane road** where passing is unsafe',
+      'You drive slowly, and **5 or more vehicles** are following you',
+      'Then you **must** use a turnout to let them by',
+    ],
     'High five: five behind you, pull aside.',
     [
       dial('You are driving slowly where passing is unsafe. How many vehicles behind you means you must use a turnout?', 5, 'vehicles', [1, 10, 1], [3, 8]),
@@ -56,14 +86,26 @@ export const lanes = [
       mc('What is a turnout area for?', 'Letting faster vehicles behind you pass', 'Making a U-turn', 'Parking overnight'),
     ]),
   rule('l-bikelane', T, 17, 'Driving in a bike lane',
-    'You may only enter a bike lane to park where allowed, to enter or leave the road, or to turn within 200 feet of an intersection. Check for bicyclists first.',
+    [
+      'You may enter a bike lane for only three reasons:',
+      'To **park** where it is allowed',
+      'To **enter or leave** the road',
+      'To **turn**, within **200 feet** of an intersection',
+      'Check for bicyclists first',
+    ],
     'Two wheels, two hundred feet.',
     [
       dial('How close to your turn must you be before entering a bike lane?', 200, 'feet', [50, 500, 50], [100, 400]),
       mc('When may you drive in a bike lane?', 'To turn, within 200 feet of the intersection', 'To pass a slow car on the right', 'Any time there are no bicyclists'),
     ]),
   rule('l-change', T, 15, 'Changing lanes',
-    'Signal, check your mirrors, look over your shoulder at your blind spot, then move over when there is space. You do not need to slow down before changing lanes.',
+    [
+      '**Signal**',
+      'Check your **mirrors**',
+      'Look over your **shoulder** at your blind spot',
+      'Move over when there is space',
+      'No need to slow down first',
+    ],
     'Signal, mirror, shoulder, go.',
     [
       order('Put a safe lane change in order.', ['Signal', 'Check your mirrors', 'Look over your shoulder', 'Move into the clear lane']),
@@ -71,7 +113,11 @@ export const lanes = [
       mc('You checked your mirrors before changing lanes. What else must you check?', 'Your blind spot, by looking over your shoulder', 'Your speedometer', 'Nothing, mirrors show everything'),
     ]),
   rule('l-signal', T, 11, 'When to signal',
-    'Signal at least 100 feet before you turn, and at least five seconds before you change lanes on a freeway. Signal even when you see no other vehicles.',
+    [
+      'Before a turn: signal at least **100 feet** ahead',
+      'Before a lane change on a freeway: at least **5 seconds** ahead',
+      'Signal even when you see no other vehicles',
+    ],
     'Street: 100 feet. Freeway: 5 seconds.',
     [
       dial('On a street, how far before your turn should you start signaling?', 100, 'feet', [50, 500, 50], [50, 300]),
@@ -81,28 +127,46 @@ export const lanes = [
       mc('What is this driver telling you?', 'Slowing or stopping', 'Turning right', 'You may pass', { ...hand('stop'), why: 'Arm down means slowing or stopping. Arm up means right, arm straight out means left.' }),
     ], hand('right')),
   rule('l-right', T, 18, 'Right turns',
-    'Begin and end a right turn in the lane closest to the right edge. Do not swing wide. If there is a bike lane, move into it within 200 feet of the turn after checking for bicyclists.',
+    [
+      'Begin and end in the lane **closest to the right edge**',
+      'Do not swing wide',
+      'Bike lane there? Check for bicyclists, then move into it within **200 feet** of the turn',
+    ],
     'Right turn, stay tight.',
     [
       mc('In which lane should you finish a right turn?', 'The lane closest to the right edge of the road', 'Any lane that is free', 'The lane closest to the center'),
       mc('You are about to turn right and there is a bike lane beside you. What do you do?', 'Check for bicyclists, then move into the bike lane before the turn', 'Turn across the bike lane from your lane', 'Wait until the bike lane ends completely'),
     ]),
   rule('l-left', T, 19, 'Left turns',
-    'Start from the lane closest to the middle, or the far-left lane on a one-way street. While you wait, keep your wheels straight. If you are hit from behind with wheels turned, you can be pushed into oncoming traffic.',
+    [
+      'Start from the lane **closest to the middle**',
+      'On a one-way street, start from the **far-left lane**',
+      'While you wait, keep your **wheels straight**',
+      'With turned wheels, a hit from behind can push you into oncoming traffic',
+    ],
     'Wait straight, then rotate.',
     [
       mc('You are waiting to turn left. Which way should your wheels point?', 'Straight ahead', 'To the left, ready to go', 'To the right, away from traffic', { why: 'With wheels turned left, a hit from behind pushes you into oncoming traffic.' }),
       mc('You turn left from a one-way street onto another one-way street. Where do you start?', 'The far-left lane', 'Any lane', 'The far-right lane'),
     ]),
   rule('l-leftred', T, 20, 'Left turn on red',
-    'You may turn left on a red light only from a one-way street onto a one-way street, if no sign forbids it. Yield to everyone who has the green.',
+    [
+      'Allowed only from a **one-way street onto a one-way street**',
+      'Only if no sign forbids it',
+      'Yield to everyone who has the green',
+    ],
     'One-way to one-way, red is okay.',
     [
       mc('When may you turn left on a solid red light?', 'From a one-way street onto a one-way street', 'From a two-way street onto a one-way street', 'Never'),
       legal('You stop at a red light, yield, then turn left from a one-way street onto a one-way street. No sign forbids it.'),
     ]),
   rule('l-uturn', T, 20, 'U-turns',
-    'You may make a U-turn across a double yellow line, or at a green light with no sign against it. Never make one in front of a fire station, on a one-way street, at a railroad crossing, or where you cannot see 200 feet each way.',
+    [
+      '**Allowed** across a double yellow line',
+      '**Allowed** at a green light with no sign against it',
+      '**Never** in front of a fire station, on a one-way street or at a railroad crossing',
+      '**Never** where you cannot see **200 feet** each way',
+    ],
     'Fire trucks, one-ways, trains: no U.',
     [
       mc('Where is a U-turn never allowed?', 'In front of a fire station', 'Across a double yellow line', 'At a green light with no sign'),
@@ -110,7 +174,12 @@ export const lanes = [
       dial('To make a U-turn, how far must you see clearly in each direction?', 200, 'feet', [50, 500, 50], [100, 400]),
     ]),
   rule('l-merge', T, 23, 'Merging onto a highway',
-    'Highway traffic has the right-of-way. Enter at or near the speed of traffic, and do not stop unless you absolutely must. Leave three seconds of space ahead.',
+    [
+      'Highway traffic has the **right-of-way**',
+      'Enter at or near the **speed of traffic**',
+      'Do not stop unless you absolutely must',
+      'Leave **3 seconds** of space ahead',
+    ],
     'Match the flow, then go.',
     [
       mc('How fast should you be going when you enter a highway?', 'At or near the speed of traffic', 'Slower than traffic, to be safe', 'Faster than traffic, to get ahead'),
@@ -118,7 +187,12 @@ export const lanes = [
       mc('You are on an on-ramp. Who has the right-of-way?', 'Traffic already on the highway', 'You, because you are entering', 'Whoever is going faster'),
     ]),
   rule('l-pass', T, 24, 'Passing safely',
-    'Do not pass within 100 feet of an intersection, bridge, tunnel or railroad crossing, or near a hill or curve you cannot see past. You may pass on the right if the driver ahead is turning left and there is room. Never drive off the paved road to pass.',
+    [
+      '**Never** within **100 feet** of an intersection, bridge, tunnel or railroad crossing',
+      '**Never** near a hill or curve you cannot see past',
+      '**Never** drive off the paved road to pass',
+      'You may pass on the **right** if the driver ahead is turning left and there is room',
+    ],
     'If you cannot see it, do not pass it.',
     [
       dial('Do not pass within how many feet of an intersection, bridge or tunnel?', 100, 'feet', [50, 500, 50], [50, 300]),

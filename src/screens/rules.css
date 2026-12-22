@@ -1,0 +1,16 @@
+/* The rule book */
+.rules-page > h1 + p { color: var(--muted); }
+.search { display: grid; gap: 6px; margin-top: 30px; font-weight: 750; } .search input { width: 100%; min-height: 54px; padding: 12px 14px 10px; border: 2px solid var(--ink); border-radius: 12px; background: var(--card); color: var(--ink); font-weight: 500; }
+.found { min-height: 1.5em; margin-top: 8px; color: var(--muted); font-size: var(--sm); }
+.rules-page section { margin-top: 26px; } .rules-page section > p { color: var(--muted); font-size: var(--sm); font-variant-numeric: tabular-nums; }
+.rule-list { display: grid; grid-template-columns: 1fr 1fr; gap: 0 36px; margin-top: 10px; border-top: 2px solid var(--ink); }
+.rule-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--line); }
+.rule-list a { flex: 1; display: flex; align-items: center; min-height: 52px; padding: 10px 0 7px; font-weight: 700; line-height: 1.25; text-decoration: none; } .rule-list a:hover { text-decoration: underline; text-decoration-thickness: 2px; }
+.rule-list span { flex: none; font-size: var(--sm); font-weight: 750; } .rule-list .known { color: var(--link); } .rule-list .missed { padding: 0; color: var(--warm-text); }
+
+.rule-reader { min-height: 70svh; padding-bottom: 56px; }
+.reader-top { display: flex; align-items: center; justify-content: space-between; gap: 16px; width: min(100% - 32px, 1080px); margin: 0 auto; padding: 10px 0 8px; font-weight: 650; } .reader-top .back { flex: none; margin-left: -6px; } .reader-top span { text-align: right; line-height: 1.25; color: var(--muted); }
+.rule-reader progress { display: block; width: min(100% - 32px, 1080px); height: 8px; margin: 0 auto; border: 0; border-radius: 4px; background: var(--line); overflow: hidden; appearance: none; } .rule-reader progress::-webkit-progress-bar { background: var(--line); } .rule-reader progress::-webkit-progress-value { background: var(--bar); } .rule-reader progress::-moz-progress-bar { background: var(--bar); }
+.rule-reader .teach { margin-top: clamp(22px, 4vw, 44px); }
+
+@media (max-width: 760px) { .rule-list { grid-template-columns: 1fr; } }

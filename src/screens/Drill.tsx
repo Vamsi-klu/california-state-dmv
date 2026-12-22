@@ -8,9 +8,10 @@ import { EXAM_PASS, answerText } from '../lib/engine'
 import type { DayNo, State } from '../lib/engine'
 import type { How } from '../lib/signals'
 import { buzz, play } from '../lib/sound'
-import { Back, Petals, SeeLink, VisualView } from '../ui/bits'
+import { Back, Petals, SeeLink, StepBack, VisualView } from '../ui/bits'
 import { Feedback } from '../ui/Feedback'
 import { useFresh, useReadFirst } from '../ui/fresh'
+import { Explain } from '../ui/Points'
 import { Postcard, SideCar } from '../ui/Postcard'
 import { QuestionCard } from '../ui/QuestionCard'
 import { NoBank } from './Topics'
@@ -96,16 +97,18 @@ const Run = ({ bank, drill, onAnswer, onLeave, onEnd }: { bank: Loaded; drill: D
   const again = !n && items.slice(0, at).some((id) => bank.question.get(id)!.fact === fact)
   const back = !n && items.slice(at + 1).some((id) => bank.question.get(id)!.fact === fact)
   const run = streakAt(marks, result === undefined ? at - 1 : at)
-  const next = () => { setAt(at + 1); window.scrollTo(0, 0) }
+  const to = (n: number) => { setAt(n); window.scrollTo(0, 0) }
+  const before = at > 0 ? () => to(at - 1) : undefined
   return (
     <main className="quiz drill">
       <Road bank={bank} drill={drill} run={run}><Back onClick={onLeave}>Leave</Back><span>{drill.name}, {at + 1} of {items.length}</span></Road>
       {again && result === undefined && <p className="second-try">Second try. You missed this one a moment ago.</p>}
       <QuestionCard key={`${at}-${q.id}`} q={q} result={result} onAnswer={(ok, given, ms, how) => { play(ok ? 'right' : 'wrong', run); buzz(ok); onAnswer(q, ok, given, ms, how) }} />
       {result !== undefined && (
-        <Feedback q={q} fact={fact} ok={result} given={drill.given[at]} run={run} next={at + 1 === items.length ? 'See your score' : 'Next'} onNext={next}
+        <Feedback q={q} fact={fact} ok={result} given={drill.given[at]} run={run} next={at + 1 === items.length ? 'See your score' : 'Next'} onNext={() => to(at + 1)} onBack={before}
           note={result ? (again ? 'Fixed.' : undefined) : back ? 'This one comes back in a few questions.' : 'This one goes on your list to fix.'} />
       )}
+      {result === undefined && before && <div className="step-row"><StepBack onClick={before} /></div>}
     </main>
   )
 }
@@ -158,7 +161,7 @@ const Score = ({ bank, state, done, onStart, onTopics }: { bank: Loaded; state: 
                     <h3>{q.q}</h3>
                     {given && q.kind !== 'order' && <p className="picked"><span>You picked</span> {given}</p>}
                     <p className="correct"><span>Right answer</span> {answerText(q)}</p>
-                    <p>{fact.say}</p>
+                    <Explain text={fact.say} />
                     {fact.note && <p className="small">{fact.note}</p>}
                     {fact.see && <p><SeeLink see={fact.see} /></p>}
                   </div>

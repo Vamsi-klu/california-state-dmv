@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { handbookLink } from '../data'
 import type { Visual } from '../data'
@@ -39,11 +39,11 @@ export const Gauge = ({ value, max }: { value: number; max: number }) => {
   const arc = Math.PI * 84
   return (
     <svg viewBox="0 0 220 132" className="gauge" role="img" aria-label={`${value} of ${max} rules known`}>
-      <path d="M26 116A84 84 0 0 1 194 116" fill="none" stroke="#cfdcd8" strokeWidth="16" strokeLinecap="round" />
-      <path d="M26 116A84 84 0 0 1 194 116" fill="none" stroke="#00694e" strokeWidth="16" strokeLinecap="round" strokeDasharray={`${arc * f} ${arc}`} opacity={f ? 1 : 0} className="gauge-fill" />
-      {Array.from({ length: 9 }, (_, i) => <path key={i} d="M44 116H52" stroke="#51605b" strokeWidth="3" transform={`rotate(${i * 22.5} 110 116)`} />)}
-      <g className="needle" style={{ transform: `rotate(${f * 180}deg)`, transformOrigin: '110px 116px' }}><path d="M110 111 50 116 110 121Z" fill="#c8321f" /></g>
-      <circle cx="110" cy="116" r="10" fill="#17201d" />
+      <path d="M26 116A84 84 0 0 1 194 116" fill="none" stroke="var(--line)" strokeWidth="16" strokeLinecap="round" />
+      <path d="M26 116A84 84 0 0 1 194 116" fill="none" stroke="var(--bar)" strokeWidth="16" strokeLinecap="round" strokeDasharray={`${arc * f} ${arc}`} opacity={f ? 1 : 0} className="gauge-fill" />
+      {Array.from({ length: 9 }, (_, i) => <path key={i} d="M44 116H52" stroke="var(--muted)" strokeWidth="3" transform={`rotate(${i * 22.5} 110 116)`} />)}
+      <g className="needle" style={{ transform: `rotate(${f * 180}deg)`, transformOrigin: '110px 116px' }}><path d="M110 111 50 116 110 121Z" fill="var(--needle)" /></g>
+      <circle cx="110" cy="116" r="10" fill="var(--ink)" />
     </svg>
   )
 }
@@ -65,6 +65,27 @@ export const Back = ({ onClick, children = 'Home' }: { onClick: () => void; chil
     <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M12 4 6 10l6 6" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" /></svg>{children}
   </button>
 )
+
+/** One step back while studying: to the card or question before this one. */
+export const StepBack = ({ onClick, children = 'Back' }: { onClick?: () => void; children?: ReactNode }) => (
+  <button type="button" className="step-back" disabled={!onClick} onClick={onClick}>
+    <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M16 10H4M9 5l-5 5 5 5" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" /></svg>{children}
+  </button>
+)
+
+/** The left and right arrow keys turn the pages. */
+export const useArrows = (back?: () => void, next?: () => void) => {
+  const latest = useRef({ back, next })
+  latest.current = { back, next }
+  useEffect(() => {
+    const f = (e: KeyboardEvent) => {
+      if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || document.querySelector('dialog[open]') || (e.target as Element).closest?.('input, textarea, select')) return
+      if (e.key === 'ArrowLeft') latest.current.back?.(); else if (e.key === 'ArrowRight') latest.current.next?.()
+    }
+    addEventListener('keydown', f)
+    return () => removeEventListener('keydown', f)
+  }, [])
+}
 
 /** Says "Loading" when it takes longer than half a second. Before that the words would only flicker. */
 export const Loading = ({ className = 'page' }: { className?: string }) => {

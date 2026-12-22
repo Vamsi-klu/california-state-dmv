@@ -37,7 +37,7 @@ export const car = group('car', 'Belts, kids and phones', 'What may and may not 
   fact('belts-work', '4.18', 'A seat belt raises your chance of surviving most crashes.', BELT, [
     mc('What does a seat belt do in a crash?', 'Raises your chance of surviving', 'Keeps you from being thrown to safety', 'Nothing, if the car has air bags'),
   ]),
-  fact('belts-snug', '8.8', 'Wear the shoulder belt snug across your chest, never loose and never behind your back.', BELT, [
+  fact('belts-snug', '8.8', 'Wear the shoulder belt snug across your chest. Never wear it loose or behind your back.', BELT, [
     mc('How should your shoulder belt sit?', 'Snug across your chest', 'Loose, so you can lean forward', 'Under your arm'),
   ]),
   fact('belts-who', '13.10 17.11', 'From age 8, or 4 feet 9 inches tall, passengers wear a seat belt. Younger, smaller children need a child seat.', CHILD, [
@@ -70,7 +70,7 @@ export const car = group('car', 'Belts, kids and phones', 'What may and may not 
     mc('When may someone ride in the back of a pickup?', 'In a fixed seat with a seat belt', 'Under a camper shell', 'When the sides are 24 inches high'),
     legal('Your pickup bed has a fixed seat with a seat belt. A friend rides there, buckled in.'),
   ]),
-  fact('cargo', '6.2', 'Cargo that sticks out more than 4 feet behind needs a red or orange flag, or two red lights at night.', OTHER, [
+  fact('cargo', '6.2', 'Cargo that sticks out more than 4 feet behind needs a red or orange flag. At night it needs two red lights.', OTHER, [
     dial('Cargo needs a flag or lights when it sticks out more than how many feet behind the bumper?', 4, 'feet', [1, 10, 1], [2, 6]),
   ]),
 ])
@@ -98,7 +98,7 @@ export const dui = group('dui', 'Alcohol and drugs', 'Limits, tests and what a D
     mc('When did you agree to a test for alcohol in your breath, blood or urine?', 'When you chose to drive in California', 'Only after a crash', 'Only after you have been drinking'),
     mc('You are arrested for DUI. What about the chemical test?', 'You must agree to it', 'You may refuse with no penalty', 'You may take it on another day'),
   ]),
-  fact('dmv-action', '7.17', 'After a DUI arrest, DMV can suspend your license on its own, separate from any court case.', ARREST, [
+  fact('dmv-action', '7.17', 'After a DUI arrest, DMV can suspend your license on its own. That is separate from any court case.', ARREST, [
     mc('You are arrested for driving over the legal limit. What can DMV do?', 'Take action against your license', 'Nothing until a court decides', 'Test you every three months'),
   ]),
   fact('dui-jail', '5.12 12.17', 'A DUI conviction can bring up to six months in jail.', CONVICT, [
@@ -131,14 +131,14 @@ export const crash = group('crash', 'Crashes, police and paperwork', 'Who to cal
     mc('You have a small crash and nobody is hurt. What do you do with your car?', 'Move it out of traffic, if possible', 'Leave it there until police arrive', 'Leave it there until you have photos'),
     mc('After a small crash your car blocks a lane. Nobody is hurt. What comes first?', 'Getting it out of the traffic lane', 'Taking photos of it in the lane', 'Calling your insurance company'),
   ]),
-  fact('swap-details', '3.30 19.14', 'After a crash, show your license, registration, insurance and current address to the others involved.', CRASH, [
+  fact('swap-details', '3.30 19.14', 'After a crash, swap details with the others involved. Show your license, registration, insurance and current address.', CRASH, [
     mc('What must you show the other driver after a crash?', 'License, registration, insurance, address', 'Your license and nothing else', 'Your insurance card and phone number'),
     mc('Who must you exchange details with after a crash?', 'The others involved in it', 'Everyone who saw it', 'Only the driver at fault'),
   ]),
   fact('proof', '9.30', 'Show proof of insurance after a crash and when an officer stops you.', 'roads2/Your Rights During the Enforcement Stop', [
     mc('When must you show proof of insurance to an officer?', 'After a crash or when you are cited', 'Only after a crash', 'Only when you register your car'),
   ]),
-  fact('parked-car', '7.13 19.9 16.7 9.4', 'Hit a parked car and cannot find the owner? Leave a note with your name, phone and address, and tell the police.', CRASH, [
+  fact('parked-car', '7.13 19.9 16.7 9.4', 'Hit a parked car and cannot find the owner? Leave a note with your name, phone and address. Tell the police.', CRASH, [
     mc('You hit a parked car and cannot find the owner. What must you do?', 'Leave a note and report it to the police', 'Wait an hour, then you may leave', 'Call your insurance when you get home'),
     mc('What goes in the note you leave on a parked car you hit?', 'Your name, phone number and address', 'Your license plate number, nothing else', 'The time of the crash, nothing else'),
   ]),
@@ -156,7 +156,7 @@ export const crash = group('crash', 'Crashes, police and paperwork', 'Who to cal
     dial('You sold your car. Within how many days must you tell DMV?', 5, 'days', [5, 60, 5], [10, 15]),
     mc('Which of these must you tell DMV about within 5 days?', 'You sold your car', 'You painted your car', 'You got a traffic ticket'),
   ]),
-  fact('class-c', '11.23 13.18 14.11', 'A Class C license covers normal cars, housecars up to 40 feet, and three-axle vehicles of 6,000 pounds or less.', '', [
+  fact('class-c', '11.23 13.18 14.11', 'A Class C license covers normal cars. It covers housecars up to 40 feet. It covers three-axle vehicles of 6,000 pounds or less.', '', [
     mc('Which of these may you drive with a regular Class C license?', 'A housecar that is 40 feet long', 'Any three-axle truck', 'A truck that pulls two trailers'),
     mc('Which three-axle vehicle may you drive with a Class C license?', 'One that weighs 6,000 pounds or less', 'One that weighs 26,000 pounds or less', 'Any, as long as it is not for work'),
   ], { extra: true }),

@@ -5,7 +5,13 @@ const BAC: [number, number, number] = [0, 0.15, 0.01]
 
 export const law = [
   rule('a-bac', T, 73, 'Blood alcohol limits',
-    'It is illegal to drive with a BAC of 0.08% or higher if you are over 21, 0.01% or higher if you are under 21 or on DUI probation, and 0.04% or higher in a commercial vehicle or with a passenger for hire.',
+    [
+      'Driving is illegal at these levels or higher:',
+      '**Over 21**: 0.08%',
+      '**Under 21**: 0.01%',
+      '**On DUI probation**: 0.01%',
+      '**Commercial vehicle or passenger for hire**: 0.04%',
+    ],
     '8 for adults, 4 for pay, 1 for under 21.',
     [
       dial('You are over 21. At what BAC does driving become illegal?', 0.08, '%', BAC, [0.05, 0.1]),
@@ -14,7 +20,11 @@ export const law = [
       mc('Your BAC is below the legal limit. Can you still be arrested for DUI?', 'Yes, if you are impaired', 'No, you are under the limit', 'Only if you are under 21'),
     ]),
   rule('a-consent', T, 74, 'DUI tests and penalties',
-    'By driving in California you consent to a breath, blood or urine test if an officer suspects DUI. If you refuse, DMV will suspend or revoke your driving privilege. A DUI conviction stays on your record for 10 years.',
+    [
+      'By driving in California you **consent** to a breath, blood or urine test if an officer suspects DUI',
+      'Refuse, and DMV will **suspend or revoke** your driving privilege',
+      'A DUI conviction stays on your record for **10 years**',
+    ],
     'Driving is saying yes to the test.',
     [
       mc('An officer suspects DUI and asks for a chemical test. What happens if you refuse?', 'DMV suspends or revokes your driving privilege', 'Nothing, you have the right to refuse', 'You get a warning'),
@@ -22,7 +32,12 @@ export const law = [
       mc('What have you agreed to by driving in California?', 'A breath, blood or urine test if DUI is suspected', 'A search of your home', 'A yearly eye test'),
     ]),
   rule('a-open', T, 72, 'Alcohol and cannabis in the car',
-    'Nobody may drink alcohol or use cannabis in a moving car. Containers must be sealed and unopened. An open one goes in the trunk or where passengers do not sit, never the glove box. Under 21, you may only carry sealed alcohol with someone 21 or older in the car.',
+    [
+      '**Nobody** may drink alcohol or use cannabis in a moving car',
+      'Containers must be **sealed and unopened**',
+      'Open one? In the **trunk** or where passengers do not sit, never the glove box',
+      'Under 21: only **sealed** alcohol, with someone **21 or older** in the car',
+    ],
     'Open bottle? Trunk it.',
     [
       mc('Where may you keep an open bottle of alcohol while driving?', 'In the trunk', 'In the glove box', 'Under the passenger seat'),
@@ -30,14 +45,23 @@ export const law = [
       mc('A driver is under 21. When may they carry sealed alcohol in the car?', 'When someone 21 or older is with them', 'When the drive is under a mile', 'Any time, if it stays closed'),
     ]),
   rule('a-meds', T, 72, 'Medicine and driving',
-    'The DUI law makes no difference between illegal drugs and medicine. Prescription and over-the-counter medicine can make it illegal to drive, even cough syrup.',
+    [
+      'The DUI law makes no difference between **illegal drugs and medicine**',
+      'Prescription and over-the-counter medicine can make it illegal to drive',
+      'Even **cough syrup**',
+    ],
     'The bottle does not care who prescribed it. Neither does the law.',
     [
       illegal('Your doctor prescribed a medicine that makes you very sleepy. You take it and drive.'),
       mc('Which of these can lead to a DUI?', 'Alcohol, illegal drugs and medicine', 'Alcohol only', 'Alcohol and illegal drugs, but not medicine'),
     ]),
   rule('a-belts', T, 65, 'Seat belts and air bags',
-    'Everyone must wear a seat belt. If a passenger under 16 is not wearing one, you can get the ticket. Wear the lap belt low across your hips. Sit at least 10 inches from the air bag.',
+    [
+      '**Everyone** must wear a seat belt',
+      'Passenger **under 16** not wearing one? You can get the ticket',
+      'Wear the lap belt **low across your hips**',
+      'Sit at least **10 inches** from the air bag',
+    ],
     'Under 16, the ticket is yours.',
     [
       mc('Your 14-year-old passenger is not wearing a seat belt. Who can get a ticket?', 'You, the driver', 'Only the passenger', 'Nobody, they are a minor'),
@@ -45,7 +69,10 @@ export const law = [
       mc('How should the lap belt sit?', 'Snug and low across your hips', 'Loose across your stomach', 'Behind your back'),
     ]),
   rule('a-child', T, 66, 'Child seats',
-    'Children under 8, or under 4 feet 9 inches, ride in a child restraint in a rear seat. Children under 2, under 40 pounds and under 3 feet 4 inches ride facing the rear.',
+    [
+      '**Under 8**, or under **4 feet 9 inches**: a child restraint in a rear seat',
+      '**Under 2**, under 40 pounds and under 3 feet 4 inches: facing the rear',
+    ],
     'Under 2 looks back. Under 8 sits in back.',
     [
       mc('A child is 1 year old, 25 pounds and 2 feet 6 inches tall. How should they ride?', 'In a rear-facing child seat', 'In a forward-facing seat', 'On an adult\'s lap with a seat belt'),
@@ -53,7 +80,11 @@ export const law = [
       mc('When may a child use a regular seat belt?', 'At 8 years old, or 4 feet 9 inches tall', 'At 5 years old', 'As soon as they weigh 40 pounds'),
     ]),
   rule('a-alone', T, 67, 'Children and pets left in cars',
-    'It is illegal to leave a child 6 or younger alone in a vehicle. They may be left with someone at least 12 years old. Never leave children or animals in a hot car, even with a window open.',
+    [
+      'Leaving a child **6 or younger** alone in a vehicle is illegal',
+      'They may stay with someone at least **12 years old**',
+      'Never leave children or animals in a **hot car**, even with a window open',
+    ],
     '6 and under needs a 12 and over.',
     [
       dial('A child of what age or younger may not be left alone in a car?', 6, 'years old', [1, 16, 1], [3, 12]),
@@ -61,7 +92,12 @@ export const law = [
       illegal('It is hot. You leave your dog in the parked car with the window open a little.'),
     ]),
   rule('a-phone', T, 70, 'Cell phones',
-    'Holding a phone while driving is illegal. If it rings, let it go to voicemail. Adults may use a mounted phone with a single swipe or touch. Drivers under 18 may not use one at all, except to call for emergency help.',
+    [
+      '**Holding a phone** while driving is illegal',
+      'It rings? Let it go to voicemail',
+      'Adults: a **mounted** phone, with a single swipe or touch',
+      '**Under 18**: no phone at all, except to call for emergency help',
+    ],
     'One touch on a mount, or none at all.',
     [
       mc('Your phone rings while you are driving and you have no hands-free device. What do you do?', 'Let it go to voicemail', 'Answer and keep it short', 'Answer at the next red light'),
@@ -70,7 +106,12 @@ export const law = [
       mc('When may a 17-year-old driver use a cell phone while driving?', 'To call for emergency help', 'When it is hands-free', 'When stopped in traffic'),
     ]),
   rule('a-cabin', T, 52, 'Things you may not do in a car',
-    'Do not smoke with a minor in the vehicle, wear a headset or earplugs in both ears, or hang things that block your view. Cargo sticking out more than 4 feet behind the bumper needs a red or orange flag, or two red lights at night.',
+    [
+      'No smoking with a **minor** in the vehicle',
+      'No headset or earplugs in **both ears**',
+      'Nothing hanging that blocks your view',
+      'Cargo sticking out more than **4 feet** behind the bumper: a red or orange flag, or two red lights at night',
+    ],
     'Kids need air, you need an ear, the back needs a flag.',
     [
       illegal('You smoke with the window open while your 10-year-old cousin is in the back.'),
@@ -79,7 +120,13 @@ export const law = [
       mc('Which of these is illegal while driving?', 'Wearing a headset over both ears', 'Listening to the radio', 'Using a navigation system on a mount'),
     ]),
   rule('a-crash', T, 77, 'After a collision',
-    'You must stop. Call 911 if anyone is hurt. Exchange license, registration, insurance and address. If you hit a parked car and cannot find the owner, leave a note and report it to law enforcement. If anyone is hurt or killed, report it to law enforcement within 24 hours.',
+    [
+      'You **must stop**',
+      'Call **911** if anyone is hurt',
+      'Exchange license, registration, insurance and address',
+      'Hit a parked car and cannot find the owner? Leave a **note** and report it to law enforcement',
+      'Anyone hurt or killed? Report it to law enforcement within **24 hours**',
+    ],
     'Stop, help, swap details, report.',
     [
       mc('You hit a parked car and cannot find the owner. What do you do?', 'Leave a note with your details and report it to law enforcement', 'Leave, the damage is small', 'Wait one hour, then go'),
@@ -87,7 +134,12 @@ export const law = [
       mc('What is it called when you leave the scene of a collision without stopping?', 'Hit-and-run', 'Reckless driving', 'Failure to yield'),
     ]),
   rule('a-sr1', T, 78, 'Reporting a collision to DMV',
-    'You must report a collision to DMV within 10 days (form SR 1) if anyone was hurt or killed, or damage is more than $1,000. It does not matter who caused it.',
+    [
+      'Report the collision to DMV within **10 days** (form SR 1)',
+      'Do it if anyone was **hurt or killed**',
+      'Do it if damage is more than **$1,000**',
+      'It does not matter who caused it',
+    ],
     '10 days, $1,000, any injury.',
     [
       dial('How many days do you have to report a collision with injuries to DMV?', 10, 'days', [5, 60, 5], [5, 30]),
@@ -95,7 +147,13 @@ export const law = [
       mc('The other driver caused the collision and someone has a minor injury. Do you report it to DMV?', 'Yes, whoever caused it', 'No, only the driver at fault reports', 'No, the injury is minor'),
     ]),
   rule('a-insurance', T, 76, 'Insurance',
-    'You must carry proof of insurance. Minimum cover is $30,000 for one injury or death, $60,000 for more than one person and $15,000 for property damage. Crash without insurance and you can lose your license for up to four years.',
+    [
+      'You must carry **proof of insurance**',
+      '**$30,000** for one injury or death',
+      '**$60,000** for more than one person',
+      '**$15,000** for property damage',
+      'Crash without insurance, and you can lose your license for up to **4 years**',
+    ],
     '30, 60, 15.',
     [
       mc('What is the minimum insurance for injury or death of one person?', '$30,000', '$15,000', '$60,000'),
@@ -103,7 +161,12 @@ export const law = [
       mc('What is the minimum insurance for property damage?', '$15,000', '$5,000', '$30,000'),
     ]),
   rule('a-days', T, 79, 'Telling DMV on time',
-    'Tell DMV within 5 days when you sell a vehicle, and within 10 days when you move. You have 10 days to transfer a car you bought. New residents have 20 days to register an out-of-state vehicle.',
+    [
+      'Sold a vehicle: tell DMV within **5 days**',
+      'Moved: tell DMV within **10 days**',
+      'Bought a car: transfer it within **10 days**',
+      'New resident: register an out-of-state vehicle within **20 days**',
+    ],
     'Sell 5, move 10, new here 20.',
     [
       dial('You sold your car. How many days do you have to tell DMV?', 5, 'days', [5, 60, 5], [10, 30]),
@@ -112,7 +175,12 @@ export const law = [
       mc('Which one must you tell DMV about within 5 days?', 'Selling your vehicle', 'Painting your vehicle', 'Getting a parking ticket'),
     ]),
   rule('a-points', T, 54, 'Points on your record',
-    'Your license may be suspended with 4 points in 12 months, 6 in 24 months or 8 in 36 months. Traffic school can keep a one-point ticket from your insurer once every 18 months.',
+    [
+      '**4 points** in 12 months: your license may be suspended',
+      '**6 points** in 24 months: the same',
+      '**8 points** in 36 months: the same',
+      'Traffic school can keep a one-point ticket from your insurer once every **18 months**',
+    ],
     '4, 6, 8 in one, two, three years.',
     [
       dial('How many points in 12 months can get an adult\'s license suspended?', 4, 'points', [1, 12, 1], [2, 8]),
@@ -120,7 +188,12 @@ export const law = [
       mc('You ignore a traffic ticket and miss your court date. What can happen?', 'DMV can suspend your driving privilege', 'The ticket expires', 'You only pay a late fee'),
     ]),
   rule('a-police', T, 29, 'When police pull you over',
-    'Signal right, pull completely onto the right shoulder, even from the carpool lane, stay in the car and keep your hands in view. Fleeing from police in a vehicle is a misdemeanor with up to one year in county jail.',
+    [
+      'Signal **right**',
+      'Pull completely onto the **right shoulder**, even from the carpool lane',
+      'Stay in the car and keep your **hands in view**',
+      'Fleeing from police in a vehicle is a **misdemeanor**: up to one year in county jail',
+    ],
     'Right signal, right shoulder, hands in sight.',
     [
       mc('Police lights come on behind you while you are in the carpool lane. Where do you stop?', 'On the right shoulder', 'On the left shoulder, it is closer', 'In the carpool lane'),
@@ -128,7 +201,12 @@ export const law = [
       mc('You flee from police and someone is seriously injured. What can you face?', 'Up to seven years in state prison', 'A small fine', 'A driving course'),
     ]),
   rule('a-permit', T, 3, 'Your instruction permit',
-    'With a permit you must practice with a California-licensed driver who is at least 18 (25 if you are a minor), sitting close enough to take control. You get three attempts at the knowledge test before you must reapply.',
+    [
+      'Practice with a **California-licensed driver** who is at least **18**',
+      'If you are a minor, that driver must be at least **25**',
+      'They must sit close enough to take control',
+      'You get **3 attempts** at the knowledge test before you must reapply',
+    ],
     'Licensed, 18, within reach of the wheel.',
     [
       mc('You are an adult with an instruction permit. Who must ride with you?', 'A California-licensed driver who is at least 18', 'Any adult, licensed or not', 'Nobody, during daylight'),

@@ -6,6 +6,8 @@ A practice app for the California DMV knowledge test (Class C). It has three way
 - **All 20 practice tests, by topic.** 345 facts and 479 interactive questions in 18 topics.
 - **Your instructor.** It picks every question for you, learns from how you answer, and tells you your chance to pass.
 
+Every rule is taught as a few short bullet points. The **rule book** has all 96 of them, with a search, and "Back" and "Next" to turn the pages.
+
 ## How the week works
 
 | Day | Stop | What happens |
@@ -16,7 +18,7 @@ A practice app for the California DMV knowledge test (Class C). It has three way
 | 4 to 6 | Big Sur, Santa Monica, Joshua Tree | Practice tests 1 to 3, then coaching |
 | 7 | San Diego | Final test, then coaching |
 
-- **Study days.** Read four short rule cards, answer four questions about those rules, repeat. 32 rules a day.
+- **Study days.** Read four short rule cards, answer four questions about those rules, repeat. 32 rules a day. "Back" shows any card or answer from the session again. It never changes an answer.
 - **Test days.** 36 exam-level questions with no hints. At least four per topic, and the rest go where you are weakest.
 - **Coaching.** For each mistake you see what you picked, the right answer and why the wrong one was tempting. Then you get a *different* question on the same rule. Fixed rules come back in the next test.
 - **For low-energy days.** On study days pick 4 rules, 8 rules or all of it. You can stop at any point and your place is saved.
@@ -95,6 +97,12 @@ You answer, and it does the planning. After every answer, anywhere in the app, i
 
 **Where it is kept.** Each answer is one row in `answer_signals`. These rows are the truth. The models are only a cache of them and can be rebuilt at any time. Each time the app is opened is a visit that numbers its answers 1, 2, 3, so a saved copy of the models can say exactly which answers are in it. That way answers from several devices and tabs, or from a time without a connection, come together without getting lost or counted twice. After you erase everything, nothing from before is accepted again, from any device. `tests/random-play.ts` checks all this with bad connections, reloads, second tabs and wrong clocks.
 
+## Around the app
+
+- The bar at the top leads to the rules, topics, exam, mistakes and progress. It also has sound, theme, settings and "Log out". It is hidden in the middle of a quiz.
+- The theme follows the device until you pick light or dark. That choice stays on the device, also after logging out.
+- Arrow keys turn the pages of the rule cards. The number keys pick an answer.
+
 ## Accounts
 
 People sign in with a username and password. Progress follows the account to any device, and keeps working offline until it can be saved.
@@ -131,13 +139,14 @@ Preview builds use the same database as the live app. They may add tables, but t
 
 ## Where things are
 
-- `src/data/` has the 96 rules and their questions, one file per topic. `hard.ts` has two exam-level questions per rule, each with a note on the tempting mistake. In a three-choice question the first answer is the right one. The app shuffles them.
+- `src/data/` has the 96 rules and their questions, one file per topic. A rule is a list of bullet points, with the words that matter between `**`. `hard.ts` has two exam-level questions per rule, each with a note on the tempting mistake. In a three-choice question the first answer is the right one. The app shuffles them.
 - `src/lib/engine.ts` picks questions, records answers, builds tests and queues coaching. It has no UI code.
 - `src/lib/account.ts` keeps progress and the log in the browser and sends them to the server. `merge.ts` combines work from two devices.
 - `server/` has the API and the table definitions. `api/[action].ts` is the Vercel entry point.
 - `bank/` has the 18 topics, 345 facts and 479 questions from the 20 tests. `bank/links.ts` ties the 96 rules to those facts. `server/seed.ts` copies the bank into Postgres, and the app loads it from there.
 - `src/brain/` has the instructor's models, with no UI code. `sim.ts` has the simulated learners used for training and testing.
 - `src/lib/instructor.ts` connects the models to the app: it hears every answer, saves, and catches up with other devices. `src/lib/signals.ts` measures how a question is answered, and `server/signals.ts` checks and stores it.
+- `src/styles.css` starts with the colors of both themes. Use those names and not fixed colors, except for things that look the same day and night, such as road signs.
 - `src/ui/` has the drawings and question cards, and `src/ui/charts/` the dashboard's charts. `src/screens/` has the pages.
 
 To add a question, add it to the end of a rule's or fact's list. Question ids come from their position, so inserting one in the middle would change saved progress.

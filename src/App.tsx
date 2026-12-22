@@ -2,7 +2,7 @@ import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } fro
 import { ApiError, TrackContext, api, forgetDevice, remember, remembered, settle, useAccountState } from './lib/account'
 import type { Account, SignedIn, Track } from './lib/account'
 import type { Question } from './data'
-import { QUESTION } from './data'
+import { CONCEPT, QUESTION } from './data'
 import { answerDrill, dropDrill, endDrill, missedDrill, playable, testNumber } from './lib/bank'
 import type { Drill as DrillState } from './lib/bank'
 import { advance, answer, currentDay, dayStatus, finishSession, freshState, lessonQueue, markStudied, openingLesson, pickQuestion, pieces, planFor, record, sessionScore, startDay, startTest, studyCard } from './lib/engine'
@@ -25,11 +25,14 @@ import { Notebook } from './screens/Notebook'
 import { Numbers } from './screens/Numbers'
 import { Quiz } from './screens/Quiz'
 import { Result } from './screens/Result'
+import { Rules } from './screens/Rules'
+import { Settings } from './screens/Settings'
 import { Topics } from './screens/Topics'
 import { Ask } from './ui/Ask'
 import type { AskProps } from './ui/Ask'
 import { Loading } from './ui/bits'
 import { NotLoaded, Safe } from './ui/Safe'
+import { SiteBar } from './ui/SiteBar'
 
 /* The instructor's screens bring the learner models with them, so they load on their own. */
 const loadDrive = () => import('./screens/Drive')
@@ -38,6 +41,14 @@ const loadDashboard = () => import('./screens/Dashboard')
 const opened = <T,>(file: Promise<T>): Promise<T> => file.catch((e) => { throw new NotLoaded(String(e)) })
 const Drive = lazy(() => opened(loadDrive()).then((m) => ({ default: m.Drive })))
 const Dashboard = lazy(() => opened(loadDashboard()).then((m) => ({ default: m.Dashboard })))
+
+const SITE = 'Permit Road Trip'
+const TITLES: Record<Route, string> = {
+  '': '', quiz: 'Quiz', lesson: 'Coaching', fix: 'Coaching', result: 'Your result', notebook: 'Mistakes notebook', numbers: 'Numbers to know', exam: 'Practice exam', activity: 'Your activity',
+  topics: 'Topics and 20 tests', drill: 'Practice', drive: 'Your instructor', dashboard: 'Your progress', rules: 'Rule book',
+}
+/** In the middle of these the menu would only get in the way. They have their own way out. */
+const BUSY: Route[] = ['quiz', 'lesson', 'fix', 'drill', 'drive', 'result']
 
 /** Shows the login page until someone is signed in. */
 export const App = () => {
@@ -72,7 +83,7 @@ const Trip = ({ user, onSignedOut }: { user: Account; onSignedOut: (message?: st
   const { core } = ins
   useLiveFollow(core, route === 'drive' || route === 'dashboard')
   /* A few entries in the activity log also tell the instructor something about the last answer. */
-  const track = useCallback<Track>((type, data) => { if (type === 'replayed') core.noticed('replays'); else if (type === 'handbook_opened') core.noticed('handbook'); else if (type === 'card_read') core.read(String(data?.rule)); log(type, data) }, [core, log])
+  const track = useCallback<Track>((type, data) => { if (type === 'replayed') core.noticed('replays'); else if (type === 'handbook_opened') core.noticed('handbook'); else if (type === 'card_read' || type === 'rule_opened') core.read(String(data?.rule)); log(type, data) }, [core, log])
   /* Once things are quiet, fetch the instructor's screens, so they open at once and also without a connection. */
   useEffect(() => { const t = setTimeout(() => { loadDrive().catch(() => {}); loadDashboard().catch(() => {}) }, 2500); return () => clearTimeout(t) }, [])
   const [last, setLast] = useState<Session>()
@@ -110,12 +121,22 @@ const Trip = ({ user, onSignedOut }: { user: Account; onSignedOut: (message?: st
     go('result', true)
   }
   const leave = (where: string) => { track('left_early', { where }); exit() }
+  const [settings, setSettings] = useState(false)
+  const [leaving, setLeaving] = useState(false)
   const logout = async (everywhere: boolean) => {
     const progress = await sendAll(), answers = await core.finish()
     if (!progress || !answers) throw new ApiError(0, 'You are offline and some progress is not saved yet. Reconnect, then log out.')
     await api('logout', { everywhere })
     forgetDevice(user.id)
     onSignedOut('You are logged out.')
+  }
+  /** The button at the top. It has no room to say why it did not work, so that gets a box. */
+  const logoutNow = async () => {
+    setLeaving(true)
+    try { await logout(false) } catch (e) {
+      setLeaving(false)
+      setAsk({ title: 'You are still logged in', text: (e as ApiError).message, main: { label: 'Try again', go: () => void logoutNow() }, close: 'Not now' })
+    }
   }
 
   /* Links to a screen that has nothing to show go home. */
@@ -186,20 +207,29 @@ const Trip = ({ user, onSignedOut }: { user: Account; onSignedOut: (message?: st
         <Topics key={part} part={part} bank={bank} error={bankError} onRetry={retryBank} state={state} today={today}
           onStart={startDrill} onResume={() => go('drill')} onDrop={closeDrill} onHome={home} />
       )
+      case 'rules': return <Rules part={part} state={state} user={user} go={go} onHome={home} />
       case 'drill': return (
         <Drill bank={bank} error={bankError} onRetry={retryBank} state={state} today={today} onStart={startDrill} onLeave={() => { track('left_early', { where: 'topics' }); exit('topics') }} onTopics={() => exit('topics')}
           onAnswer={(q, ok, given, ms, how) => { logAnswer(q, ok, given, ms, testNumber(state.drill!.key) ? 'site-test' : 'topics', how); setState((s) => answerDrill(bank!, s, ok, given, today)) }}
           onFinish={({ right, total }) => { track('drill_finished', { name: state.drill!.name, right, total }); setState((s) => endDrill(bank!, s, today)) }} />
       )
       default: return (
-        <Home state={state} user={user} ins={ins} bank={bank} status={status} today={today} patch={patch} drive={drive} go={go} onDropExam={closeExam} onLogout={logout} onDeleted={() => { forgetDevice(user.id); onSignedOut('Your account is deleted.') }}
-          reset={() => { setState((s) => ({ ...freshState(), epoch: (s.epoch ?? 0) + 1, met: s.met, signals: s.signals, signalsAt: s.signalsAt })); setLast(undefined); track('progress_reset') }} />
+        <Home state={state} ins={ins} bank={bank} today={today} patch={patch} drive={drive} go={go} onDropExam={closeExam} onSettings={() => setSettings(true)} />
       )
     }
   }
+  /* The title of the browser tab. In the rule book it names the rule. */
+  const title = route === 'rules' ? CONCEPT.get(part)?.title ?? TITLES.rules : route === 'topics' ? bank?.topics.find((t) => t.id === part)?.name ?? TITLES.topics : TITLES[route]
+  useEffect(() => { document.title = title ? `${title} | ${SITE}` : SITE }, [title])
+  const set = (name: string, value: string, p: Partial<State> = {}) => { patch(p); track('setting_changed', { name, value }) }
   return (
     <TrackContext.Provider value={track}><AnsweredContext.Provider value={core.moveOn}>
+      {!BUSY.includes(route) && <SiteBar route={route} username={user.username} sound={state.sound} leaving={leaving} onSound={() => set('sound', state.sound ? 'off' : 'on', { sound: !state.sound })} onTheme={(t) => set('theme', t)} onSettings={() => setSettings(true)} onLogout={() => void logoutNow()} />}
       <Safe key={`${route}/${part}`} onHome={() => exit()}><Suspense fallback={<Loading />}>{screen()}</Suspense></Safe>
+      {settings && (
+        <Settings state={state} user={user} status={status} today={today} patch={patch} onLogout={logout} onDeleted={() => { forgetDevice(user.id); onSignedOut('Your account is deleted.') }} onActivity={() => go('activity')} onClose={() => setSettings(false)}
+          reset={() => { setState((s) => ({ ...freshState(), epoch: (s.epoch ?? 0) + 1, met: s.met, signals: s.signals, signalsAt: s.signalsAt })); setLast(undefined); track('progress_reset') }} />
+      )}
       {ask && <Ask {...ask} onClose={() => setAsk(undefined)} />}
     </AnsweredContext.Provider></TrackContext.Provider>
   )

@@ -25,11 +25,11 @@ export const night = group('night', 'Night, rain, fog and ice', 'Which lights, h
     mc('It is raining hard in the middle of the day. Which lights do you use?', 'Low beams', 'High beams', 'Emergency flashers'),
     mc('You need your wipers because of the rain. What else must be on?', 'Low-beam headlights', 'Emergency flashers', 'Parking lights'),
   ]),
-  fact('dim-300', '3.5 7.25', 'Dim your high beams within 300 feet of a car you are following, and within 500 feet of one coming toward you.', LIGHTS, [
+  fact('dim-300', '3.5 7.25', 'Dim your high beams within 300 feet of a car you are following. Dim them within 500 feet of one coming toward you.', LIGHTS, [
     dial('At night you come up behind another car. Within how many feet must you dim your high beams?', 300, 'feet', [100, 1000, 100], [100, 600]),
     mc('You are driving with high beams on. When must you dim them?', 'Behind a car and for oncoming cars', 'Only for cars coming toward you', 'Only for cars you have just passed'),
   ]),
-  fact('glare', '5.5 8.25 2.2 7.21', 'Blinded by oncoming lights? Look toward the right edge of your lane and watch the car from the corner of your eye.', DARK, [
+  fact('glare', '5.5 8.25 2.2 7.21', 'Blinded by oncoming lights? Look toward the right edge of your lane. Watch the car from the corner of your eye.', DARK, [
     mc('An oncoming car has its high beams on and you can hardly see. Where do you look?', 'Toward the right edge of your lane', 'Toward the left edge of your lane', 'Straight at the lights'),
     mc('How do you keep track of an oncoming car with blinding lights?', 'From the corner of your eye', 'By looking straight at it', 'By turning on your own high beams'),
   ]),
@@ -39,7 +39,7 @@ export const night = group('night', 'Night, rain, fog and ice', 'Which lights, h
   fact('night-people', '6.15', 'People on foot are much harder to see at night.', DARK, [
     mc('What is hardest to see at night?', 'People on foot', 'Oncoming cars', 'Streetlights'),
   ]),
-  fact('first-rain', '3.36 13.14 17.16 5.27', 'Roads are slickest when rain first starts, because oil and dust have not washed away yet.', SLIP, [
+  fact('first-rain', '3.36 13.14 17.16 5.27', 'Roads are slickest when rain first starts. Oil and dust have not washed away yet.', SLIP, [
     mc('When is a road most slippery?', 'When it starts to rain', 'After an hour of rain', 'When the rain stops'),
     mc('Why is a road so slippery when it first starts to rain?', 'Water mixes with oil and dust', 'It rains hardest at the start', 'Water pools more at the start'),
   ]),
@@ -84,7 +84,7 @@ export const night = group('night', 'Night, rain, fog and ice', 'Which lights, h
 ])
 
 export const trouble = group('trouble', 'Breakdowns and work zones', 'When the car or the road lets you down', [
-  fact('brake-fail', '8.26', 'If your brakes fail, pump them, shift down, then use the parking brake slowly and get off the road.', 'safe/Locked Wheel Skids', [
+  fact('brake-fail', '8.26', 'Your brakes fail? Pump them. Shift down. Use the parking brake slowly. Get off the road.', 'safe/Locked Wheel Skids', [
     order('Your brake pedal sinks to the floor. Put the steps in order.', ['Pump the brake pedal', 'Shift to a lower gear', 'Use the parking brake slowly']),
     mc('Your brakes have failed. Which of these helps you stop?', 'Using the parking brake slowly', 'Turning off your headlights', 'Shifting to a higher gear'),
   ]),
@@ -94,10 +94,10 @@ export const trouble = group('trouble', 'Breakdowns and work zones', 'When the c
   fact('breakdown', '6.32 10.36', 'If your car breaks down on the road, turn on your emergency flashers.', FLASH, [
     mc('Your car breaks down on the highway. What do you turn on?', 'Emergency flashers', 'High beams', 'Your left turn signal'),
   ]),
-  fact('warn-behind', '5.32 7.3', 'If you see a crash ahead, warn the drivers behind you with your flashers or a few taps on the brake.', FLASH, [
+  fact('warn-behind', '5.32 7.3', 'You see a crash ahead? Warn the drivers behind you. Use your flashers or a few taps on the brake.', FLASH, [
     mc('You see a crash ahead. How do you warn the drivers behind you?', 'Use your flashers or tap your brakes', 'Use your high beams and your horn', 'Dim your lights and pump the gas'),
   ]),
-  fact('traffic-break', '3.18', 'When an officer weaves across the lanes to slow traffic, turn on your flashers, slow down and stay behind.', 'safe/Law Enforcement Traffic Breaks', [
+  fact('traffic-break', '3.18', 'An officer who weaves across the lanes is slowing traffic. Turn on your flashers. Slow down and stay behind.', 'safe/Law Enforcement Traffic Breaks', [
     mc('A patrol car with flashing lights weaves slowly across all lanes ahead. What do you do?', 'Turn on your flashers and slow down', 'Speed up and get past it', 'Stop on the left shoulder'),
   ]),
   fact('exhaust', '3.29 9.13', 'A leaking exhaust can fill the car with carbon monoxide, which can kill you.', 'safe3/Be Aware of Carbon Monoxide', [
@@ -106,7 +106,7 @@ export const trouble = group('trouble', 'Breakdowns and work zones', 'When the c
   fact('suspension', '7.11', 'Bad suspension makes a car hard to control.', '', [
     mc('What can bad suspension cause?', 'Trouble controlling the car', 'Squealing brakes', 'A dead battery'),
   ], { extra: true }),
-  fact('work-zone', '10.28 7.23 2.16 6.9 4.25 5.36', 'In a work zone, slow down, leave extra space, watch for workers and ignore distractions.', WORK, [
+  fact('work-zone', '10.28 7.23 2.16 6.9 4.25 5.36', 'Slow down in a work zone. Leave extra space. Watch for workers. Ignore distractions.', WORK, [
     mc('How do you drive through a work zone?', 'Slowly, watching for workers', 'Fast, to get out of the way', 'Slowly, to see what they are building'),
     mc('How close should you follow the car ahead in a work zone?', 'Farther back than usual', 'Closer than usual, to save space', 'Two seconds behind it'),
   ]),

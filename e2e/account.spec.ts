@@ -36,7 +36,7 @@ test('create an account with the progress on this device, log out, and log back 
   await expect(page.getByText('Big Bear with my sister')).toBeVisible()
   await page.getByRole('button', { name: 'Settings' }).click()
   await expect(page.getByText(`Signed in as ${username}`)).toBeVisible()
-  await page.getByRole('button', { name: 'Log out', exact: true }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Log out', exact: true }).click()
   await expect(page.getByText('You are logged out.')).toBeVisible()
   expect(await page.evaluate(() => Object.keys(localStorage))).toEqual([])
 
@@ -56,7 +56,7 @@ test('forgot password: the recovery code sets a new one', async ({ page }) => {
   await page.getByLabel('Your password').fill(PASSWORD)
   await page.getByRole('button', { name: 'Make a new code' }).click()
   const code = (await page.locator('.code-box output').textContent())!
-  await page.getByRole('button', { name: 'Log out', exact: true }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Log out', exact: true }).click()
   await page.getByRole('button', { name: 'Forgot password' }).click()
   await page.getByLabel('Username').fill(username)
   await page.getByLabel('Recovery code').fill(code)

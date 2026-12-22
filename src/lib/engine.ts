@@ -252,6 +252,18 @@ export const studyCard = (ses: Session): { rule: string; left: number } | undefi
   return learned < end ? { rule: ses.rules[learned], left: end - learned } : undefined
 }
 
+/** One thing a study session showed: a rule card, or the question at this place. */
+export type Shown = { rule: string } | { at: number }
+/** Everything shown before the card or question that is up now, in that order: four cards, their four questions, the next four cards. */
+export const shownBefore = (ses: Session): Shown[] => {
+  const out: Shown[] = [], rules = ses.rules?.slice(0, ses.learned ?? 0) ?? []
+  for (let from = 0; from <= ses.idx; from += BLOCK) {
+    out.push(...rules.slice(from, from + BLOCK).map((rule) => ({ rule })))
+    for (let at = from; at < Math.min(from + BLOCK, ses.idx); at++) out.push({ at })
+  }
+  return out
+}
+
 export const markStudied = (s: State, today: string): State => {
   const ses = s.session!
   const card = studyCard(ses)

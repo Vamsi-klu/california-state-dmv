@@ -10,7 +10,7 @@ interface Entry { id: string; at: string; type: string; data: Record<string, str
 interface Page { events: Entry[]; next: string | null; summary?: { events: number; answers: number; right: number; ms: number; logins: number } }
 type Show = 'all' | 'practice' | 'account'
 
-const SCREENS: Record<string, string> = { home: 'home', quiz: 'the quiz', lesson: 'coaching', fix: 'coaching', result: 'results', notebook: 'the mistakes notebook', numbers: 'number cards', exam: 'the practice exam', activity: 'your activity', topics: 'the topics', drill: 'topic practice', drive: 'a drive with your instructor', dashboard: 'your progress' }
+const SCREENS: Record<string, string> = { home: 'home', quiz: 'the quiz', lesson: 'coaching', fix: 'coaching', result: 'results', notebook: 'the mistakes notebook', rules: 'the rule book', numbers: 'number cards', exam: 'the practice exam', activity: 'your activity', topics: 'the topics', drill: 'topic practice', drive: 'a drive with your instructor', dashboard: 'your progress' }
 const WHERE: Record<string, string> = { study: 'study check', test: 'test', exam: 'practice exam', coaching: 'coaching', topics: 'topic practice', 'site-test': 'practice test', drive: 'drive with your instructor' }
 const ruleName = (v: unknown) => CONCEPT.get(String(v))?.title ?? 'a rule'
 const dayName = (v: unknown) => { const n = Number(v); return n >= 1 && n <= 7 ? `day ${n}, ${planFor(n as DayNo).title}` : 'a day' }

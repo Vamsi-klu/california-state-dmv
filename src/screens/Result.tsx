@@ -6,6 +6,7 @@ import type { Session } from '../lib/engine'
 import { mistakesText } from '../lib/share'
 import { play } from '../lib/sound'
 import { HandbookLink, Petals } from '../ui/bits'
+import { Explain } from '../ui/Points'
 import { Postcard } from '../ui/Postcard'
 
 interface Props { session: Session; /** Mistakes still waiting for coaching. */ waiting: number; onCoach: () => void; onHome: () => void }
@@ -56,7 +57,8 @@ export const Result = ({ session: ses, waiting, onCoach, onHome }: Props) => {
               <h3>{q.q}</h3>
               {ses.given[id] && q.kind !== 'order' && <p className="picked"><span>You picked</span> {ses.given[id]}</p>}
               <p className="correct"><span>Right answer</span> {answerText(q)}</p>
-              <p>{q.why ?? r.hook} <HandbookLink page={r.page} /></p>
+              <Explain text={q.why ?? r.hook} />
+              <p><HandbookLink page={r.page} /></p>
             </li>
           ) })}</ul>
           <button type="button" className="quiet" onClick={copy}>{copied ? 'Copied' : 'Copy my mistakes'}</button>

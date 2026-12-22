@@ -5,8 +5,9 @@ import { CONCEPT } from '../data'
 import type { Question } from '../data'
 import { pictureOf } from '../lib/bank'
 import { answerText } from '../lib/engine'
-import { HandbookLink, SeeLink, VisualView } from './bits'
+import { HandbookLink, SeeLink, StepBack, VisualView } from './bits'
 import { useFresh } from './fresh'
+import { Explain, Points } from './Points'
 import { showsAnswer } from './QuestionCard'
 
 const RIGHT = ['Right.', 'Yes.', 'You know this one.', 'Smooth.', 'Correct.']
@@ -23,8 +24,10 @@ interface Props {
   children?: ReactNode
   next: string
   onNext: () => void
+  /** Goes to the card or question before this one. */
+  onBack?: () => void
 }
-export const Feedback = ({ q, ok, given, run = 0, note, fact, children, next, onNext }: Props) => {
+export const Feedback = ({ q, ok, given, run = 0, note, fact, children, next, onNext, onBack }: Props) => {
   const rule = fact ? undefined : CONCEPT.get(q.concept)
   const fresh = useFresh()
   const btn = useRef<HTMLButtonElement>(null)
@@ -39,13 +42,13 @@ export const Feedback = ({ q, ok, given, run = 0, note, fact, children, next, on
         {/* On a phone this panel covers the answers, so it names the one picked too. Steps show their right order on the card. */}
         {!ok && given && q.kind !== 'order' && <p className="picked"><span>You picked:</span> {given}</p>}
         {!ok && q.kind !== 'order' && <p className="correct"><span>Right answer:</span> {q.kind === 'pick' ? 'the one shown here' : answerText(q)}</p>}
-        <p>{q.why ?? fact?.say ?? rule?.rule}</p>
+        {q.why || fact ? <Explain text={q.why ?? fact!.say} /> : rule && <Points of={rule.points} />}
         {rule && <p className="hook"><strong>Remember:</strong> {rule.hook}</p>}
         {fact?.note && <p className="hook"><strong>Good to know:</strong> {fact.note}</p>}
         {children}
         <p className="small">{note && <span>{note}</span>} {rule && <HandbookLink page={rule.page} />}{fact?.see && <SeeLink see={fact.see} />}</p>
       </div>
-      <button type="button" className="go" ref={btn} onClick={onNext}>{next}</button>
+      <div className="steps">{onBack && <StepBack onClick={onBack} />}<button type="button" className="go" ref={btn} onClick={onNext}>{next}</button></div>
     </section>
   )
 }

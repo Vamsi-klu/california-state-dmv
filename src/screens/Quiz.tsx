@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { CONCEPT, QUESTION, TOPIC_NAME } from '../data'
-import { choicesFor, planFor, shuffle, studyCard } from '../lib/engine'
+import { BLOCK, choicesFor, planFor, shownBefore, shuffle, studyCard } from '../lib/engine'
 import type { DayNo, Session } from '../lib/engine'
+import { useTrack } from '../lib/account'
 import { useWatch } from '../lib/signals'
 import type { OnAnswer } from '../lib/signals'
 import { buzz, play } from '../lib/sound'
-import { Back, VisualView } from '../ui/bits'
+import { Back, StepBack, VisualView } from '../ui/bits'
 import { Feedback } from '../ui/Feedback'
 import { useFresh, useReadFirst } from '../ui/fresh'
 import { HiddenPostcard, Postcard, SideCar } from '../ui/Postcard'
@@ -26,24 +27,29 @@ interface Props {
   onLeave: () => void
 }
 
-const runLength = (ses: Session) => {
+const runLength = (ses: Session, at = ses.idx) => {
   let n = 0
-  for (let i = ses.idx; i >= 0 && ses.answers[ses.items[i]]; i--) n++
+  for (let i = at; i >= 0 && ses.answers[ses.items[i]]; i--) n++
   return n
 }
 
 export const Quiz = (p: Props) => (p.session.kind === 'study' ? <StudyRun {...p} /> : <TestRun {...p} />)
 
-/** Read four cards, answer four questions, repeat. */
+/** Read four cards, answer four questions, repeat. "Back" looks at any card or question from this session again. */
 const StudyRun = ({ session: ses, reason, shown, onStudied, onAnswer, onRest, onNext, onFinish, onLeave }: Props) => {
   const total = ses.items.length
   const over = ses.idx >= total
   const [resting, setResting] = useState(false)
+  /** How many steps back from the card or question that is up now. */
+  const [back, setBack] = useState(0)
+  const track = useTrack()
   useEffect(() => { if (over) onFinish() }, [over]) // eslint-disable-line
   if (over) return null
   const day = ses.day!
   const card = studyCard(ses)
-  const q = QUESTION.get(ses.items[ses.idx])!
+  const past = shownBefore(ses), again = back ? past[past.length - back] : undefined
+  const at = again && 'at' in again ? again.at : ses.idx
+  const q = QUESTION.get(ses.items[at])!
   const result = ses.answers[q.id]
   const answered = Object.keys(ses.answers).length
 
@@ -55,7 +61,16 @@ const StudyRun = ({ session: ses, reason, shown, onStudied, onAnswer, onRest, on
     onNext()
     window.scrollTo(0, 0)
   }
-  const topic = CONCEPT.get(card?.rule ?? q.concept)!.topic
+  const look = (n: number) => {
+    const step = past[past.length - n]
+    if (n && 'rule' in step) track('rule_opened', { rule: step.rule })
+    setBack(n)
+    window.scrollTo(0, 0)
+  }
+  const before = back < past.length ? () => look(back + 1) : undefined
+  const rule = again ? ('rule' in again ? again.rule : undefined) : card?.rule
+  const topic = CONCEPT.get(rule ?? q.concept)!.topic
+  const number = rule ? ses.rules!.indexOf(rule) : at, block = Math.floor(number / BLOCK) * BLOCK
   return (
     <main className="quiz">
       <header className="strip">
@@ -66,11 +81,13 @@ const StudyRun = ({ session: ses, reason, shown, onStudied, onAnswer, onRest, on
           <div className="mover" style={{ left: `${(answered / total) * 100}%` }}><SideCar /></div>
         </div>
       </header>
-      {card
-        ? <TeachCard key={card.rule} id={card.rule} button={card.left > 1 ? 'Next rule' : 'Test me on these'} onNext={() => { onStudied(); window.scrollTo(0, 0) }} />
+      {rule
+        ? <TeachCard key={rule} id={rule} place={`Rule ${number - block + 1} of ${Math.min(BLOCK, total - block)}`} onBack={before ?? null}
+          {...(again ? { button: 'Next', onNext: () => look(back - 1) } : { button: card!.left > 1 ? 'Next rule' : 'Test me on these', onNext: () => { onStudied(); window.scrollTo(0, 0) } })} />
         : <>
           <QuestionCard key={q.id} q={q} result={result} onAnswer={(ok, given, ms, how) => { play(ok ? 'right' : 'wrong', runLength(ses)); buzz(ok); onAnswer(ok, given, ms, how) }} />
-          {result !== undefined && <Feedback q={q} ok={result} given={ses.given[q.id]} run={runLength(ses)} note={result ? undefined : 'This goes into your next coaching session.'} next={ses.idx + 1 === total ? 'Finish day ' + day : 'Next'} onNext={next} />}
+          {result !== undefined && <Feedback q={q} ok={result} given={ses.given[q.id]} run={runLength(ses, at)} note={result ? undefined : 'This goes into your next coaching session.'} next={at + 1 === total ? 'Finish day ' + day : 'Next'} onNext={again ? () => look(back - 1) : next} onBack={before} />}
+          {result === undefined && <div className="step-row"><StepBack onClick={before} /></div>}
         </>}
     </main>
   )

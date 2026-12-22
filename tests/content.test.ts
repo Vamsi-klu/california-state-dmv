@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { QUESTIONS, RULES, rulesIn } from '../src/data'
 import { choicesFor, fitsExam, answerText } from '../src/lib/engine'
+import { plain } from '../src/lib/points'
+
+const formatNumber = (n: number) => n.toLocaleString('en-US')
 
 describe('question bank', () => {
   it('has 16 rules in each of six topics', () => {
@@ -16,9 +19,25 @@ describe('question bank', () => {
       expect(r.questions.some(fitsExam), `${r.id} has nothing for the exam`).toBe(true)
       expect(r.page, r.id).toBeGreaterThanOrEqual(1)
       expect(r.page, r.id).toBeLessThanOrEqual(86)
-      expect(r.rule.length, r.id).toBeGreaterThan(20)
       expect(r.hook.length, r.id).toBeGreaterThan(5)
     }
+  })
+  it('teaches every rule in short bullet points', () => {
+    for (const r of RULES) {
+      expect(r.points.length, r.id).toBeGreaterThanOrEqual(2)
+      expect(r.points.length, r.id).toBeLessThanOrEqual(5)
+      expect(new Set(r.points).size, r.id).toBe(r.points.length)
+      for (const p of r.points) {
+        expect(plain(p).length, `${r.id}: ${p}`).toBeLessThanOrEqual(115)
+        expect(p, `${r.id} ends like a sentence`).not.toMatch(/\.$/)
+        expect(p.split('**').length % 2, `${r.id} has an open bold mark: ${p}`).toBe(1)
+        expect(p, r.id).not.toMatch(/[\u2013\u2014]/)
+      }
+      expect(r.points.some((p) => p.includes('**')), `${r.id} has nothing in bold`).toBe(true)
+    }
+  })
+  it('says the number in the rule wherever a question asks for one', () => {
+    for (const r of RULES) for (const q of r.questions) if (q.kind === 'dial') expect(plain(r.points.join(' ')), q.id).toContain(formatNumber(q.answer))
   })
   it('gives every rule two exam-level questions with a note on the tempting mistake', () => {
     for (const r of RULES) {

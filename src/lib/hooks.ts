@@ -1,24 +1,26 @@
 import { useEffect, useState } from 'react'
 import { localDate } from './engine'
 
-export type Route = '' | 'quiz' | 'lesson' | 'fix' | 'result' | 'notebook' | 'numbers' | 'exam' | 'activity' | 'topics' | 'drill' | 'drive' | 'dashboard'
-const ROUTES: Route[] = ['', 'quiz', 'lesson', 'fix', 'result', 'notebook', 'numbers', 'exam', 'activity', 'topics', 'drill', 'drive', 'dashboard']
-interface Place { route: Route; /** "parking" in #/topics/parking. */ part: string }
+export type Route = '' | 'quiz' | 'lesson' | 'fix' | 'result' | 'notebook' | 'numbers' | 'exam' | 'activity' | 'topics' | 'drill' | 'drive' | 'dashboard' | 'rules'
+const ROUTES: Route[] = ['', 'quiz', 'lesson', 'fix', 'result', 'notebook', 'numbers', 'exam', 'activity', 'topics', 'drill', 'drive', 'dashboard', 'rules']
+interface Place { route: Route; /** "park" in #/topics/park. */ part: string }
 const read = (): Place => {
   const [r, part = ''] = location.hash.replace(/^#\/?/, '').split('/') as [Route, string?]
   return ROUTES.includes(r) ? { route: r, part } : { route: '', part: '' }
 }
 
+export type Go = (r: Route, replace?: boolean, part?: string) => void
 /** Hash routes, so the phone's back button leaves a quiz and not the whole app. */
-export const useRoute = (): [Route, (r: Route, replace?: boolean) => void, string] => {
+export const useRoute = (): [Route, Go, string] => {
   const [{ route, part }, set] = useState<Place>(read)
   useEffect(() => {
     const f = () => { set(read()); window.scrollTo(0, 0) }
     addEventListener('hashchange', f)
     return () => removeEventListener('hashchange', f)
   }, [])
-  const go = (r: Route, replace = false) => {
-    if (replace) { history.replaceState(null, '', `#/${r}`); set({ route: r, part: '' }); window.scrollTo(0, 0) } else location.hash = `/${r}`
+  const go: Go = (r, replace = false, part = '') => {
+    const to = part ? `/${r}/${part}` : `/${r}`
+    if (replace) { history.replaceState(null, '', `#${to}`); set({ route: r, part }); window.scrollTo(0, 0) } else location.hash = to
   }
   return [route, go, part]
 }

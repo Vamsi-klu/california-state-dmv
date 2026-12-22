@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { Browser, Page } from '@playwright/test'
+import { sentences } from '../src/lib/points'
 import { BANK } from '../bank/index.ts'
 import { QUESTIONS } from '../src/data'
 import type { Question } from '../src/data'
@@ -187,7 +188,7 @@ test('a miss on a drive lands in the notebook and can be practiced from there', 
   await page.goto('/')
   await expect(page.getByText('4 things to fix')).toBeVisible()
   await page.getByRole('link', { name: /Mistakes notebook/ }).click()
-  for (const f of facts) await expect(page.getByText(f.say, { exact: true })).toBeVisible()
+  for (const f of facts) for (const point of sentences(f.say)) await expect(page.locator('.fact-rows').getByText(point, { exact: true }).first()).toBeVisible()
   await page.getByRole('button', { name: 'Practice these' }).click()
   const next = await answerNext(page, true)
   expect(facts.map((f) => f.id)).toContain(bank.question.get(next)!.fact.id)

@@ -10,7 +10,7 @@ const base = () => test.info().project.use.baseURL!
 const csv = async (c: BrowserContext) => { const r = await c.request.get(`${base()}/api/signals`); expect(r.status()).toBe(200); return (await r.text()).trim().split('\r\n').slice(1) }
 const logged = async (c: BrowserContext) => ((await (await c.request.get(`${base()}/api/activity?show=practice`)).json()).events as { type: string; data: Record<string, unknown> }[]).filter((e) => e.type === 'answer')
 const settings = (page: Page) => page.getByRole('button', { name: /settings/i }).click()
-const logOut = async (page: Page) => { await settings(page); await page.getByRole('button', { name: 'Log out', exact: true }).click() }
+const logOut = async (page: Page) => { await settings(page); await page.getByRole('dialog').getByRole('button', { name: 'Log out', exact: true }).click() }
 const logIn = async (page: Page, username: string) => {
   await page.getByLabel('Username').fill(username); await page.locator('#password').fill(PASSWORD)
   await page.getByRole('button', { name: 'Log in', exact: true }).last().click()
@@ -59,7 +59,7 @@ test('logging out waits for answers that could not be sent yet', async ({ page }
   await logOut(page)
   await expect(page.getByText('some progress is not saved yet')).toBeVisible({ timeout: 15_000 })
   await page.unroute('**/api/learn')
-  await page.getByRole('button', { name: 'Log out', exact: true }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Log out', exact: true }).click()
   await logIn(page, username)
   expect(await csv(page.context())).toHaveLength(2)
 })

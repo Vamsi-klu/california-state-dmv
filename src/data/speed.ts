@@ -5,14 +5,22 @@ const curbs = { k: 'curbs' as const }
 
 export const speed = [
   rule('p-basic', T, 67, 'The Basic Speed Law',
-    'You may never drive faster than is safe for current conditions, whatever the posted limit says.',
+    [
+      'Never drive faster than is **safe for current conditions**',
+      'That is the rule **whatever the posted limit says**',
+    ],
     'The sign gives the ceiling. The weather gives the speed.',
     [
       mc('What does California\'s Basic Speed Law say?', 'Never drive faster than is safe for current conditions', 'Always drive exactly at the posted limit', 'Match the fastest car around you'),
       illegal('The limit is 65 mph and there is thick fog. You drive 62 because it is under the limit.'),
     ]),
   rule('p-max', T, 67, 'Highway speed limits',
-    'Unless posted otherwise, the maximum is 65 mph on most California highways. It is 55 mph on a two-lane undivided highway, and for vehicles towing trailers.',
+    [
+      'Most California highways: **65 mph**',
+      'Two-lane undivided highway: **55 mph**',
+      'Towing a trailer: **55 mph**',
+      'These count unless posted otherwise',
+    ],
     '65 on the wide one. Two lanes or a trailer, lose ten.',
     [
       dial('What is the top speed on most California highways?', 65, 'mph', [25, 85, 5], [55, 75]),
@@ -20,7 +28,10 @@ export const speed = [
       dial('You are towing a trailer. What is your maximum speed?', 55, 'mph', [25, 85, 5], [45, 65]),
     ]),
   rule('p-25', T, 50, 'The 25 mph places',
-    'The limit is 25 mph in business and residential districts unless posted otherwise. It is also 25 mph within 500 feet of a school while children are outside or crossing.',
+    [
+      'Business and residential districts: **25 mph** unless posted otherwise',
+      'Within **500 feet of a school**: **25 mph** while children are outside or crossing',
+    ],
     'Homes, shops, schools: 25.',
     [
       dial('What is the speed limit in a residential area with no signs?', 25, 'mph', [5, 65, 5], [15, 35]),
@@ -29,7 +40,12 @@ export const speed = [
       mc('Which place has a 25 mph limit unless posted otherwise?', 'A business district', 'An alley', 'A two-lane highway'),
     ]),
   rule('p-15', T, 51, 'The 15 mph places',
-    'The limit is 15 mph in an alley, at a blind intersection, and within 100 feet of a railroad crossing where you cannot see the tracks for 400 feet both ways.',
+    [
+      'The limit is **15 mph** in these three places:',
+      'In an **alley**',
+      'At a **blind intersection**',
+      'Within **100 feet** of a railroad crossing where you cannot see the tracks for **400 feet** both ways',
+    ],
     'Cannot see much? 15.',
     [
       dial('What is the speed limit in an alley?', 15, 'mph', [5, 65, 5], [10, 25]),
@@ -38,7 +54,11 @@ export const speed = [
       mc('What makes an intersection "blind"?', 'It has no stop signs at any corner and you cannot see far enough', 'It has no streetlights', 'It has a crosswalk for blind pedestrians'),
     ]),
   rule('p-tracks', T, 51, 'At the tracks',
-    'Stop at least 15 feet from the nearest track when a train is coming. Wait until the red lights stop flashing, even if the gate has gone up. Never stop on the tracks.',
+    [
+      'Train coming? Stop at least **15 feet** from the nearest track',
+      'Wait until the red lights **stop flashing**, even if the gate has gone up',
+      'Never stop on the tracks',
+    ],
     '15 feet back until the flashing stops.',
     [
       dial('A train is coming. How far from the nearest track must you stop, at least?', 15, 'feet', [5, 50, 5], [5, 40]),
@@ -46,14 +66,22 @@ export const speed = [
       mc('Traffic is stopped just past the railroad tracks. What do you do?', 'Wait before the tracks until you can clear them completely', 'Stop on the tracks and keep the engine running', 'Follow closely so nobody cuts in'),
     ], sign('rrAdvance')),
   rule('p-beams', T, 11, 'High beams',
-    'Dim your high beams within 500 feet of an oncoming vehicle, or within 300 feet of a vehicle you are following.',
+    [
+      'Oncoming vehicle: dim within **500 feet**',
+      'Vehicle you are following: dim within **300 feet**',
+    ],
     'Facing: 500. Following: 300.',
     [
       dial('An oncoming car approaches. By what distance must you dim your high beams?', 500, 'feet', [100, 1000, 100], [300, 900]),
       dial('You are following a car. Within what distance must you use low beams?', 300, 'feet', [100, 1000, 100], [100, 700]),
     ]),
   rule('p-lights', T, 11, 'When headlights must be on',
-    'Turn on headlights from 30 minutes after sunset to 30 minutes before sunrise, when you cannot see 1,000 feet, and whenever you need wipers for fog, rain or snow. Driving with only parking lights is illegal.',
+    [
+      'From **30 minutes after sunset** to **30 minutes before sunrise**',
+      'When you cannot see **1,000 feet**',
+      'Whenever you need **wipers** for fog, rain or snow',
+      'Driving with only parking lights is illegal',
+    ],
     'Wipers on, lights on.',
     [
       dial('Headlights must be on starting how many minutes after sunset?', 30, 'minutes', [0, 90, 10], [60, 10]),
@@ -62,21 +90,34 @@ export const speed = [
       illegal('It is getting dark, so you drive with only your parking lights on.'),
     ]),
   rule('p-follow', T, 57, 'Following distance',
-    'Use the three-second rule. If someone cuts in too close, take your foot off the gas and let the gap grow back.',
+    [
+      'Stay **3 seconds** behind the vehicle ahead',
+      'Someone cuts in too close? Take your foot off the gas',
+      'Let the gap grow back',
+    ],
     'Pick a pole. Count one California, two California, three California.',
     [
       dial('How many seconds should you leave behind the car in front?', 3, 'seconds', [1, 10, 1], [1, 6]),
       mc('A car merges too closely in front of you. What do you do?', 'Take your foot off the gas', 'Brake hard to make a point', 'Change lanes without checking'),
     ]),
   rule('p-slow', T, 50, 'Going slower than traffic',
-    'If you drive slower than other traffic, use the right lane. If someone behind wants to go faster, move right. Driving so slowly that you block traffic can also get you a ticket.',
+    [
+      'Slower than other traffic? Use the **right lane**',
+      'Someone behind wants to go faster? **Move right**',
+      'Blocking traffic by driving slowly can get you a **ticket**',
+    ],
     'Slow? Go right. Right?',
     [
       mc('You are driving slower than the traffic around you. Where should you be?', 'In the right lane', 'In the left lane', 'In the center turn lane'),
       mc('Can you be cited for driving too slowly?', 'Yes, if you block the normal flow of traffic', 'No, slower is always legal', 'Only on city streets'),
     ]),
   rule('p-hill', T, 27, 'Parking on a hill',
-    'Downhill: turn your wheels toward the curb. Uphill with a curb: turn them away from the curb. No curb, up or down: turn them right, toward the edge of the road. Always set the parking brake.',
+    [
+      '**Downhill**: wheels toward the curb',
+      '**Uphill with a curb**: wheels away from the curb',
+      '**No curb**, up or down: wheels right, toward the edge of the road',
+      'Always set the parking brake',
+    ],
     'Up, up and away from the curb. Everything else goes right.',
     [
       wheels('You are parking uphill, next to a curb. Turn the wheels.', 'up', true),
@@ -86,7 +127,13 @@ export const speed = [
       mc('Besides turning the wheels, what else must you do when parking on a hill?', 'Set the parking brake and leave the car in park or in gear', 'Leave the car in neutral', 'Turn on your flashers'),
     ]),
   rule('p-curb', T, 28, 'Painted curbs',
-    'White: pick up or drop off passengers. Green: park for a limited time. Yellow: load and unload, stay with your car. Red: no stopping. Blue: disabled placard or plate only.',
+    [
+      '**White**: pick up or drop off passengers',
+      '**Green**: park for a limited time',
+      '**Yellow**: load and unload, stay with your car',
+      '**Red**: no stopping',
+      '**Blue**: disabled placard or plate only',
+    ],
     'Red never, blue with a placard, green for minutes, yellow for loading, white for goodbyes.',
     [
       tap('Tap the curb where you may stop only to pick up or drop off passengers.', curbs, 'white'),
@@ -96,21 +143,33 @@ export const speed = [
       mc('What is a yellow curb for?', 'Loading and unloading passengers or freight', 'Parking for up to two hours', 'Buses only'),
     ]),
   rule('p-hydrant', T, 28, 'Fire hydrants',
-    'Never park within 15 feet of a fire hydrant or a fire station driveway.',
+    [
+      'Never park within **15 feet** of a fire hydrant',
+      'Never park within **15 feet** of a fire station driveway',
+    ],
     'One car length for the fire hose: 15 feet.',
     [
       dial('How far must you park from a fire hydrant, at least?', 15, 'feet', [5, 50, 5], [5, 40]),
       mc('Which of these must you stay at least 15 feet away from when parking?', 'A fire station driveway', 'A mailbox', 'A parking meter'),
     ]),
   rule('p-daylight', T, 28, 'Parking near crosswalks',
-    'Never park within 20 feet of a marked or unmarked crosswalk, or within 15 feet where there is a curb extension. This keeps the view of people crossing clear.',
+    [
+      'Never park within **20 feet** of a marked or unmarked crosswalk',
+      'Where there is a curb extension: **15 feet**',
+      'This keeps the view of people crossing clear',
+    ],
     '20 feet of daylight for people on foot.',
     [
       dial('How far from a crosswalk must you park, at least?', 20, 'feet', [5, 50, 5], [10, 40]),
       illegal('There is no sign and no red paint. You park 10 feet from the crosswalk.', { why: 'The 20-foot rule applies even without a sign or a painted curb.' }),
     ]),
   rule('p-nopark', T, 28, 'Never park here',
-    'Never park on a sidewalk, even partly, in front of a driveway, in the striped area beside a disabled space, or within three feet of a sidewalk ramp for disabled persons.',
+    [
+      'On a **sidewalk**, even partly',
+      'In front of a **driveway**',
+      'In the **striped area** beside a disabled space',
+      'Within **3 feet** of a sidewalk ramp for disabled persons',
+    ],
     'If a wheelchair needs it, leave it.',
     [
       mc('When may you park in the striped area next to a disabled parking space?', 'Never', 'When the lot is full', 'For less than five minutes'),
@@ -118,7 +177,13 @@ export const speed = [
       dial('How far must you park from a sidewalk ramp for disabled persons, at least?', 3, 'feet', [1, 10, 1], [1, 8]),
     ]),
   rule('p-parallel', T, 26, 'Parallel parking',
-    'Pull up beside the car in front of the space, check around you, back in at about 45 degrees, then straighten out. Finish within 18 inches of the curb.',
+    [
+      'Pull up beside the car in front of the space',
+      'Check around you',
+      'Back in at about **45 degrees**',
+      'Straighten out',
+      'Finish within **18 inches** of the curb',
+    ],
     'Pull up, look, back in, straighten.',
     [
       order('Put parallel parking in order.', ['Pull up beside the car in front of the space', 'Check your mirror and over your shoulder', 'Back in at about 45 degrees', 'Straighten out near the curb']),
@@ -126,7 +191,11 @@ export const speed = [
       mc('How do you start parallel parking?', 'Stop beside the car in front of the space, then back in', 'Drive in front first', 'Stop beside the car behind the space, then pull in'),
     ]),
   rule('p-tractor', T, 45, 'Slow-moving vehicles',
-    'An orange and red triangle on the back means a slow-moving vehicle, such as road maintenance equipment. They usually travel at 25 mph or less.',
+    [
+      '**Orange and red triangle** on the back: a slow-moving vehicle',
+      'Road maintenance equipment, for example',
+      'Usually **25 mph or less**',
+    ],
     'Orange triangle: tractor pace.',
     [
       mc('A vehicle ahead has this triangle on the back. What does it tell you?', 'It is slow-moving, usually 25 mph or less', 'It is carrying dangerous goods', 'A student is driving', sign('slowVehicle')),

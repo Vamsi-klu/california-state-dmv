@@ -25,8 +25,8 @@ export const scene = (s: Scene): { visual: Visual } => ({ visual: { t: 'scene', 
 export interface Rule extends Concept { questions: Question[] }
 
 export const rule = (
-  id: string, topic: TopicId, page: number, title: string, text: string, hook: string, drafts: Draft[], x: { visual?: Visual } = {},
+  id: string, topic: TopicId, page: number, title: string, points: string[], hook: string, drafts: Draft[], x: { visual?: Visual } = {},
 ): Rule => ({
-  id, topic, page, title, rule: text, hook, ...x,
+  id, topic, page, title, points, hook, ...x,
   questions: drafts.map((d, i) => ({ ...d, id: `${id}-${i + 1}`, concept: id }) as Question),
 })

@@ -67,8 +67,8 @@ export interface Concept {
   id: string
   topic: TopicId
   title: string
-  /** The rule, in plain words, from the handbook. */
-  rule: string
+  /** The rule from the handbook as short bullet points. Words between ** are bold. */
+  points: string[]
   /** A memory trick. */
   hook: string
   /** Printed page number in the handbook. The PDF page is this plus 6. */

@@ -62,7 +62,7 @@ export const people = group('people', 'Walkers, bikes and motorcycles', 'The peo
   fact('bike-edge', '7.14 16.14', 'Bicyclists ride with traffic, near the right edge of the road.', 'laws2/Bicyclist Responsibilities', [
     mc('There is no bike lane. Where should a bicyclist ride?', 'Near the right edge, going with traffic', 'Near the left edge, facing traffic', 'In the middle of the road'),
   ]),
-  fact('bike-night', '12.27', 'At night a bicycle needs a red reflector or red light on the back that can be seen from 500 feet.', 'laws2/Bicycling at Night', [
+  fact('bike-night', '12.27', 'At night a bicycle needs a red reflector or red light on the back. It must be visible from 500 feet.', 'laws2/Bicycling at Night', [
     dial('From how far away must a bicycle\'s rear red reflector be visible at night?', 500, 'feet', [100, 1000, 100], [100, 800]),
   ]),
   fact('pass-bike', '2.21 5.34 8.20 15.8', 'Leave at least three feet when you pass a bicycle. If you cannot, wait behind it.', 'laws2/Passing a Bicyclist', [
@@ -104,7 +104,7 @@ export const big = group('big', 'Trucks, buses and trains', 'They are bigger tha
   fact('safety-zone', '18.24', 'Never drive through a safety zone, even when it is empty.', 'laws2/Buses, Streetcars, Trolleys', [
     mc('A safety zone is marked for people waiting for a streetcar. When may you drive through it?', 'Never', 'When it is empty', 'When no streetcar is there'),
   ]),
-  fact('streetcar-10', '15.20', 'When a bus or streetcar is stopped at a safety zone or a traffic light, pass it at 10 mph at most.', 'laws2/Buses, Streetcars, Trolleys', [
+  fact('streetcar-10', '15.20', 'Bus or streetcar stopped at a safety zone or a traffic light? Pass it at 10 mph at most.', 'laws2/Buses, Streetcars, Trolleys', [
     dial('A streetcar is stopped at a safety zone. What is the fastest you may pass it?', 10, 'mph', [5, 40, 5], [15, 20]),
   ]),
   fact('light-rail', '7.27', 'Light rail trains can interrupt traffic lights, so watch the signals closely.', 'laws2/Light Rail Vehicles', [

@@ -10,7 +10,7 @@ export const lights = group('lights', 'Traffic lights', 'Solid, flashing, arrows
   fact('red', '12.36 10.15', 'A steady red light means stop, and stay stopped until it turns green.', 'laws/Solid Red Light', [
     mc('The light is steady red and you want to go straight. What do you do?', 'Stop and wait for green', 'Stop, then go if the way is clear', 'Slow down and let cross traffic go first', signal('red')),
   ]),
-  fact('right-on-red', '14.28', 'You may turn right on red after a full stop, if no sign forbids it and you yield to everyone.', 'roads/Right Turn Against a Red Light', [
+  fact('right-on-red', '14.28', 'You may turn right on red after a full stop. Check that no sign forbids it. Yield to everyone first.', 'roads/Right Turn Against a Red Light', [
     mc('When may you turn right on a solid red light?', 'After a full stop, once you have yielded', 'After slowing down and looking left', 'Only when a green arrow comes on', signal('red')),
     illegal('The light is red. You slow down, see no cars, and turn right without stopping.', signal('red')),
     legal('No sign forbids it. You stop fully at the red light, let someone cross, then turn right.', signal('red')),
@@ -19,7 +19,7 @@ export const lights = group('lights', 'Traffic lights', 'Solid, flashing, arrows
     illegal('The arrow is red. You stop fully, see that it is clear, and turn right.', signal('redArrow')),
     mc('You want to turn right and the arrow is red. When may you go?', 'When you get a green light or arrow', 'After a full stop', 'When no cars are coming from the left', signal('redArrow')),
   ]),
-  fact('arrow-with-red', '2.7', 'A green arrow lets you go its way even while the round light is red, if you are in the right lane and it is clear.', 'laws/Green Arrow', [
+  fact('arrow-with-red', '2.7', 'A green arrow lets you go its way, even while the round light is red. You must be in the right lane for it. The way must be clear.', 'laws/Green Arrow', [
     mc('The round light is red, but a green arrow points left. You are in the left turn lane. What may you do?', 'Turn left when the way is clear', 'Stop fully, then turn left', 'Wait until the round light turns green'),
   ]),
   fact('green-arrow', '17.2', 'On a green arrow your turn is protected. Oncoming traffic has a red light.', 'laws/Green Arrow', [
@@ -53,7 +53,7 @@ export const lights = group('lights', 'Traffic lights', 'Solid, flashing, arrows
   fact('fresh-green', '14.1 7.24', 'Green means go only when the intersection is clear. Let people and vehicles still in it finish first.', 'laws/Solid Green Light', [
     mc('Your light has just turned green, but a car is still crossing. What do you do?', 'Wait until it has cleared the intersection', 'Go, because you have the green light', 'Go around it if there is room', signal('green')),
   ]),
-  fact('blocked-green', '9.36 18.23 20.14', 'If traffic is stopped on the far side, stay out of the intersection, even on green.', 'laws/Solid Green Light', [
+  fact('blocked-green', '9.36 18.23 20.14', 'Traffic stopped on the far side? Stay out of the intersection, even on green.', 'laws/Solid Green Light', [
     mc('Your light is green, but cars are backed up across the intersection. What do you do?', 'Stay behind the line until there is room', 'Move into the middle to keep your turn', 'Go around them in the next lane', signal('green')),
     mc('Your light is green, but the far side of the intersection is full. When do you go?', 'When your whole car fits across', 'When half of your car fits across', 'As soon as the car ahead rolls forward'),
   ]),
@@ -75,7 +75,7 @@ export const markings = group('lines', 'Road lines and lanes', 'What the paint o
     mc('The center line is broken and yellow. What may you do?', 'Pass when the way is clear', 'Turn left, but never pass', 'Pass only in daylight', lines('brokenYellow')),
     legal('The road ahead is clear. You cross this line to pass a slow tractor.', lines('brokenYellow')),
   ]),
-  fact('mixed-yellow', '5.30 18.5 6.35', 'With a solid and a broken yellow line together, only the side next to the broken line may pass.', 'roads/Broken Yellow Line', [
+  fact('mixed-yellow', '5.30 18.5 6.35', 'A solid and a broken yellow line side by side work differently for each direction. Only the side next to the broken line may pass.', 'roads/Broken Yellow Line', [
     mc('You are in the yellow car. Who may pass here?', 'You may, but oncoming drivers may not', 'Oncoming drivers may, but you may not', 'Nobody may', lines('brokenYours')),
     legal('The broken line is on your side and nobody is coming. You cross it to pass a slow car.', lines('brokenYours')),
   ]),
@@ -164,7 +164,7 @@ export const turns = group('turns', 'Turns, U-turns and signals', 'Which lane, w
   fact('signal-curb', '2.17 5.35', 'Signal when you pull up to a curb and when you pull away from it.', SIGNAL, [
     mc('You park at a curb and leave an hour later. When do you signal?', 'When pulling in and when pulling out', 'When pulling in, but not when pulling out', 'When pulling out, but not when pulling in'),
   ]),
-  fact('signal-left-lane', '4.8', 'Signal before you reach the intersection, and keep your wheels straight while you wait.', 'roads/Left Turns', [
+  fact('signal-left-lane', '4.8', 'Signal before you reach the intersection. Keep your wheels straight while you wait.', 'roads/Left Turns', [
     mc('You enter a left turn lane and cars are coming toward you. What should you do?', 'Signal before you reach the intersection', 'Turn your wheels left so you are ready', 'Move to the right side of the lane'),
   ]),
   fact('hand-left', '3.10', 'Arm straight out means a left turn.', SIGNAL, [
@@ -190,7 +190,7 @@ export const turns = group('turns', 'Turns, U-turns and signals', 'Which lane, w
     mc('You are on a one-way street with three lanes and want to turn left. Where do you start?', 'In the lane next to the left curb', 'In the middle lane', 'In any lane, if it is clear'),
     illegal('At a four-way crossing you are in the middle lane of a one-way street, and no arrows are painted. The left lane is open, but you turn left from where you are.'),
   ]),
-  fact('left-on-red', '18.29 2.32 20.2 17.35 8.34', 'Left on red is legal only from a one-way street onto a one-way street, after a stop, if no sign forbids it.', 'roads/Left Turn Against a Red Light', [
+  fact('left-on-red', '18.29 2.32 20.2 17.35 8.34', 'Left on red is legal only from a one-way street onto a one-way street. Stop first. Check that no sign forbids it.', 'roads/Left Turn Against a Red Light', [
     mc('Where may you turn left on a red light?', 'From a one-way onto a one-way street', 'From a two-way onto a one-way street', 'From a one-way onto a two-way street'),
     legal('No sign forbids it. You stop at a red light, yield, and turn left from one one-way street onto another.'),
   ]),
@@ -204,13 +204,13 @@ export const turns = group('turns', 'Turns, U-turns and signals', 'Which lane, w
     mc('Why keep your wheels straight while you wait to turn left?', 'A hit from behind could push you into oncoming cars', 'It turns your signal off at the right moment', 'It lets the drivers behind you pass on the right'),
     mc('When should your front wheels not point straight ahead?', 'When you park on a hill', 'When you wait to turn left', 'When you park on a flat street'),
   ]),
-  fact('u-turn-ok', '5.8', 'You may make a U-turn across a double yellow line when it is safe and no sign forbids it.', UTURN, [
+  fact('u-turn-ok', '5.8', 'You may make a U-turn across a double yellow line. It must be safe, and no sign may forbid it.', UTURN, [
     legal('No sign forbids it and the way is clear. You make a U-turn across a double yellow line.', lines('doubleYellow')),
   ]),
   fact('u-turn-home', '13.8 20.4', 'On a residential street you may make a U-turn if no vehicle is within 200 feet.', UTURN, [
     dial('You want to make a U-turn on a street of houses. How far away must other vehicles be?', 200, 'feet', [50, 500, 50], [100, 400]),
   ]),
-  fact('u-turn-business', '19.20', 'In a business district, make a U-turn only at an intersection or a marked opening, and only if no sign forbids it.', UTURN, [
+  fact('u-turn-business', '19.20', 'In a business district, make a U-turn only at an intersection or a marked opening. Check that no sign forbids it.', UTURN, [
     mc('You are in a business district. Where may you make a U-turn?', 'At an intersection, if no sign forbids it', 'Nowhere, because it is always illegal', 'Anywhere, if no cars are coming'),
     legal('You are in a business district. You make a U-turn at an intersection that has no sign against it.'),
   ], { note: 'The practice site marks "always illegal" as right. California Vehicle Code 22102 allows it at an intersection or at an opening in a divided highway.' }),
@@ -240,7 +240,7 @@ export const first = group('first', 'Who goes first', 'Right-of-way at corners, 
     tap('No signs here, and blue arrived before you. Tap who goes first.', FIRST, 'blue', { why: 'Arriving first comes before everything else. The rule about the right only settles a tie.' }),
     mc('An intersection has no signs or signals. A bicycle got there before you. Who goes first?', 'The bicycle', 'You, because cars go before bicycles', 'Whoever is on the left'),
   ]),
-  fact('t-road', '6.18', 'At a T intersection with no signs, traffic on the road that goes straight through goes first.', CROSS, [
+  fact('t-road', '6.18', 'No signs at a T intersection? Traffic on the road that goes straight through goes first.', CROSS, [
     tap('No signs at this T intersection. Tap who goes first.', TEE, 'red'),
     mc('Two roads meet in a T with no signs. Who goes first?', 'Traffic on the road that goes through', 'Traffic on the road that ends', 'Whoever is turning'),
   ]),
@@ -274,14 +274,14 @@ export const first = group('first', 'Who goes first', 'Right-of-way at corners, 
     mc('A fire engine comes up behind you with its siren on. What do you do?', 'Pull to the right edge and stop', 'Slow down and stay in the right lane', 'Speed up to get out of its way'),
     illegal('An ambulance with its siren on is behind you. You move to the right lane and keep driving slowly.', { why: 'Slowing down is not enough. Pull to the right edge and stop until it has passed.' }),
   ]),
-  fact('siren', '16.20', 'If you hear a siren but cannot see it, pull over and check whether it is on your street.', '', [
+  fact('siren', '16.20', 'You hear a siren but cannot see it? Pull over. Check whether it is on your street.', '', [
     mc('You hear a siren but do not see an emergency vehicle. What should you do?', 'Pull over and look for it', 'Turn onto another street', 'Keep driving until you see it'),
   ], { extra: true }),
-  fact('emergency-crossing', '11.8 12.13', 'In an intersection when an emergency vehicle comes? Get through it first, then pull right and stop.', 'laws2/Emergency Vehicles', [
+  fact('emergency-crossing', '11.8 12.13', 'In an intersection when an emergency vehicle comes? Get through it first. Then pull right and stop.', 'laws2/Emergency Vehicles', [
     mc('You are in the middle of an intersection when an ambulance comes with its siren on. What do you do?', 'Drive through, then pull right and stop', 'Stop right there until it has passed', 'Pull to the right inside the intersection'),
     order('You are in an intersection and hear a siren behind you. Put the steps in order.', ['Drive out of the intersection', 'Pull to the right edge', 'Stop until it has passed']),
   ]),
-  fact('emergency-jam', '13.6', 'Stuck in traffic with an emergency vehicle behind you? Keep moving slowly until you can pull right and stop.', '', [
+  fact('emergency-jam', '13.6', 'Stuck in traffic with an emergency vehicle behind you? Keep moving slowly. Pull right and stop as soon as you can.', '', [
     mc('An ambulance is behind you, but cars block you on both sides. What do you do?', 'Keep moving slowly until you can pull over', 'Stop where you are and wait', 'Force your way into the next lane'),
   ], { extra: true }),
   fact('crossing-guard', '15.15 16.36', 'Obey school crossing guards at all times.', 'laws2/Around Children', [
@@ -290,7 +290,7 @@ export const first = group('first', 'Who goes first', 'Right-of-way at corners, 
   fact('oncoming-left', '2.27', 'If an oncoming car turns left in front of you, slow down or stop to avoid a crash.', 'laws/Right-of-Way Rules: Who Goes First?', [
     mc('An oncoming car starts to turn left right in front of you. What do you do?', 'Slow down or stop', 'Keep your speed, because you go first', 'Honk and keep your speed'),
   ]),
-  fact('pulling-out', '13.22', 'If someone is about to pull out in front of you, slow down or stop, and use your horn.', 'intro/Using Your Horn', [
+  fact('pulling-out', '13.22', 'Someone is about to pull out in front of you? Slow down or stop. Use your horn.', 'intro/Using Your Horn', [
     mc('A car looks like it will pull out in front of you. What is the safest thing to do?', 'Slow down or stop, and use your horn', 'Honk and swerve into the next lane', 'Honk and keep your speed'),
   ]),
   fact('move-over', '19.1 20.5', 'For stopped vehicles with flashing or hazard lights, move over a lane and slow down. If you cannot move over safely, slow down.', 'laws2/Move Over and Slow Down', [
