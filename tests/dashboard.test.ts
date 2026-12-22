@@ -266,8 +266,10 @@ describe('the page', () => {
   it('does not claim more misses than there were', () => {
     const m = newMind(demoBank)
     expect(nextSteps(m, test, 20).some((s) => s.kind === 'fix')).toBe(false)
-    const html = clean(page({ mind: many.mind, recent: many.recent })), { count } = nextSteps(many.mind, test, many.mind.brain.exam(test, EXAM_PASS).score).find((s) => s.kind === 'fix')!
-    expect(html).toContain(count === 1 ? 'Fix one thing you may have missed' : `Fix ${count} things you may have missed`)
+    const html = clean(page({ mind: many.mind, recent: many.recent })), fix = nextSteps(many.mind, test, many.mind.brain.exam(test, EXAM_PASS).score).find((s) => s.kind === 'fix')
+    /* A few misses that hardly ever come up are not worth a line. About one made-up learner in 25 has only those. */
+    if (!fix || fix.open < 0.1) expect(html).not.toContain('you may have missed')
+    else expect(html).toContain(fix.count === 1 ? 'Fix one thing you may have missed' : `Fix ${fix.count} things you may have missed`)
   })
   it('follows a new answer', () => {
     const before = page({ mind: some.mind, recent: some.recent })
