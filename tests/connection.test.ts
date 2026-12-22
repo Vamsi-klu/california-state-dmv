@@ -10,8 +10,12 @@ describe('errors from the server', () => {
     answer('{"error":"Log in to continue.","code":"signed_out"}', 401, 'application/json')
     await expect(api('me')).rejects.toMatchObject({ status: 401, message: 'Log in to continue.' })
   })
+  it('hands over newer progress from another device, which comes without a message', async () => {
+    answer('{"code":"behind","rev":7,"state":{"v":2}}', 409, 'application/json')
+    await expect(api('sync', {})).rejects.toMatchObject({ status: 409, body: { rev: 7, state: { v: 2 } } })
+  })
   it('treats a page from Vercel in front of the app as busy, so progress is sent again and nobody is logged out', async () => {
-    for (const status of [401, 403, 429, 502]) {
+    for (const status of [200, 401, 403, 429, 502]) {
       answer('<!DOCTYPE html><title>Vercel Security Checkpoint</title>', status, 'text/html')
       await expect(api('sync', {})).rejects.toMatchObject({ status: 503, message: 'The site is busy. Try again in a minute.' })
     }
