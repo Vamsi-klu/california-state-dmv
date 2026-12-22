@@ -57,7 +57,10 @@ export const localApi = (): Plugin => {
   const api = async (req: IncomingMessage, res: ServerResponse, next: () => void) => {
     if (!req.url?.startsWith('/api/')) return next()
     await start()
-    const out = await handle(await toRequest(req))
+    let asked: Request
+    /* A browser that went away while sending waits for no answer, and must not take the server with it. */
+    try { asked = await toRequest(req) } catch { return void res.destroy() }
+    const out = await handle(asked)
     res.statusCode = out.status
     out.headers.forEach((v, k) => res.setHeader(k, v))
     res.end(Buffer.from(await out.arrayBuffer()))
