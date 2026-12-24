@@ -131,12 +131,13 @@ export const cleanSeen = (raw: unknown): Record<string, number> => {
 
 export const COLUMNS = FIELDS.map((x) => x.column)
 /**
- * $1 is the user, $2 the rows as JSON, $3 the last erase that their browser knew of. When there was a newer one, nothing is saved.
+ * $1 is the user, $2 the rows as JSON, $3 the last erase that their browser knew of, $4 the daily cap. When there was a newer erase or the cap is reached, nothing is saved.
  * The lock makes an erase that starts right now wait, so it takes these rows with it. An older version of a row that arrives late changes nothing.
  */
 export const SAVE_SIGNALS = `insert into answer_signals (user_id, ${COLUMNS.join(', ')})
   select $1, ${COLUMNS.map((c) => `s.${c}`).join(', ')} from jsonb_to_recordset($2::jsonb) as s(${FIELDS.map((x) => `${x.column} ${x.type}`).join(', ')})
   where exists (select 1 from learner_models m where m.user_id = $1 and m.since is not distinct from $3::timestamptz for share)
+    and (select count(*) from answer_signals where user_id = $1 and received_at > now() - interval '1 day') < $4
   on conflict (user_id, visit, seq) do update set ${COLUMNS.filter((c) => !KEY.includes(c)).map((c) => `${c} = excluded.${c}`).join(', ')}
   where excluded.edit >= answer_signals.edit`
 

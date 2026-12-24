@@ -50,6 +50,28 @@ const toRequest = async (req: IncomingMessage): Promise<Request> => {
   return new Request(`http://${req.headers.host}${req.url}`, { method: req.method, headers, body: chunks.length ? Buffer.concat(chunks) : undefined })
 }
 
+export interface HeaderRule { source: string; headers: { key: string; value: string }[] }
+
+/** Converts a Vercel header `source` pattern into an exact pathname regexp. */
+const sourcePattern = (source: string) => new RegExp(`^${source.replace(/\.(?![*+?])/g, '\\.')}$`)
+
+/** Returns the headers from `vercel.json` whose `source` matches `pathname`, later rules winning per header name. */
+export const matchHeaders = (rules: HeaderRule[], pathname: string): Record<string, string> => {
+  const out: Record<string, string> = {}
+  const keys = new Map<string, string>()
+  for (const r of rules) {
+    if (!sourcePattern(r.source).test(pathname)) continue
+    for (const h of r.headers) {
+      const low = h.key.toLowerCase()
+      const prev = keys.get(low)
+      if (prev && prev !== h.key) delete out[prev]
+      keys.set(low, h.key)
+      out[h.key] = h.value
+    }
+  }
+  return out
+}
+
 /** Serves /api from `vite dev` and `vite preview`. The preview also gets the production security headers and an empty file for Vercel's page counter, so what would be counted stays in window.vaq. */
 export const localApi = (): Plugin => {
   let ready: Promise<void> | undefined
@@ -69,8 +91,13 @@ export const localApi = (): Plugin => {
     name: 'local-api',
     configureServer(s) { s.middlewares.use(api) },
     configurePreviewServer(s) {
-      const rules = JSON.parse(readFileSync('vercel.json', 'utf8')).headers as { headers: { key: string; value: string }[] }[]
-      s.middlewares.use((_req, res, next) => { for (const r of rules) for (const h of r.headers) res.setHeader(h.key, h.value); next() })
+      const rules = JSON.parse(readFileSync('vercel.json', 'utf8')).headers as HeaderRule[]
+      const compiled = rules.map((r) => ({ re: sourcePattern(r.source), headers: r.headers }))
+      s.middlewares.use((req, res, next) => {
+        const path = new URL(req.url ?? '/', 'http://local').pathname
+        for (const r of compiled) if (r.re.test(path)) for (const h of r.headers) res.setHeader(h.key, h.value)
+        next()
+      })
       s.middlewares.use('/_vercel/insights/script.js', (_req, res) => { res.setHeader('Content-Type', 'text/javascript'); res.end() })
       s.middlewares.use(api)
     },

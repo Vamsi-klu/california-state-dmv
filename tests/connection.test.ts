@@ -1,5 +1,8 @@
+import { readFileSync } from 'node:fs'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { strictTls } from '../server/db'
+import { matchHeaders } from '../server/local'
+import type { HeaderRule } from '../server/local'
 import { BANK_KEY, api, forgetDevice, keys, names, read, remember, remembered, saved, settle, speakFor, write } from '../src/lib/account'
 import { freshState } from '../src/lib/engine'
 
@@ -100,5 +103,22 @@ describe('database link', () => {
     expect(strictTls('postgresql://u:p@h/d?channel_binding=require&sslmode=require')).toBe('postgresql://u:p@h/d?channel_binding=require&sslmode=verify-full')
     expect(strictTls('postgresql://u:p@h/d?sslmode=verify-full')).toBe('postgresql://u:p@h/d?sslmode=verify-full')
     expect(strictTls('postgresql://u:p@localhost/d')).toBe('postgresql://u:p@localhost/d')
+  })
+})
+
+describe('vercel header source matching', () => {
+  const rules = JSON.parse(readFileSync('vercel.json', 'utf8')).headers as HeaderRule[]
+
+  it('applies immutable caching only to hashed assets and never to HTML or API routes', () => {
+    expect(matchHeaders(rules, '/assets/index-F6VYcNbh.js')['Cache-Control']).toBe('public, max-age=31536000, immutable')
+    expect(matchHeaders(rules, '/assets/overpass-latin.woff2')['Cache-Control']).toBe('public, max-age=31536000, immutable')
+    for (const p of ['/theme.js', '/manifest.webmanifest', '/icon.svg', '/icon-180.png', '/icon-192.png', '/icon-512.png'])
+      expect(matchHeaders(rules, p)['Cache-Control'], p).toBe('public, max-age=3600, stale-while-revalidate=86400')
+    for (const p of ['/', '/index.html', '/api/me', '/api/bank', '/themexjs']) {
+      const h = matchHeaders(rules, p)
+      expect(h['Cache-Control'], p).toBeUndefined()
+      expect(h['X-Content-Type-Options'], p).toBe('nosniff')
+      expect(h['Content-Security-Policy'], p).toContain("default-src 'self'")
+    }
   })
 })

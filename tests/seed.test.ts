@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { BANK } from '../bank'
 import type { Bank } from '../bank/types'
+import { setDb } from '../server/db'
 import { seedBank } from '../server/seed'
 import { Browser, db, join } from './api-helpers'
 
@@ -72,5 +73,31 @@ describe('asking for the bank', () => {
     expect(await b.get('bank')).toMatchObject({ status: 503, json: { code: 'empty' } })
     await seedBank(db, BANK)
     expect((await b.get('bank')).status).toBe(200)
+  })
+  it('serves warm bank requests from cache and invalidates when re-seeded', async () => {
+    const { b } = await join()
+    let builds = 0
+    const spy = {
+      query: <T,>(sql: string, params?: unknown[]) => {
+        if (sql.includes('from bank_questions')) builds++
+        return db.query<T>(sql, params)
+      },
+    }
+    setDb(spy)
+    try {
+      const first = await b.get('bank')
+      const second = await b.get('bank')
+      expect(first.status).toBe(200)
+      expect(second.text).toBe(first.text)
+      expect(builds).toBe(1)
+      const next = changed('cached-next')
+      await seedBank(db, next)
+      const updated = await b.get('bank')
+      expect(updated.json).toEqual(JSON.parse(JSON.stringify(next)))
+      expect(builds).toBe(2)
+    } finally {
+      setDb(db)
+      await seedBank(db, BANK)
+    }
   })
 })

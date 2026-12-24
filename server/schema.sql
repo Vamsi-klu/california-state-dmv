@@ -18,6 +18,7 @@ create table if not exists sessions (
   expires_at timestamptz not null
 );
 create index if not exists sessions_user on sessions (user_id);
+create index if not exists sessions_expires on sessions (expires_at);
 
 create table if not exists events (
   id bigint generated always as identity primary key,
@@ -30,6 +31,8 @@ create table if not exists events (
   unique (user_id, client_id)
 );
 create index if not exists events_user_time on events (user_id, at desc, id desc);
+create index if not exists events_user_received on events (user_id, received_at desc);
+create index if not exists events_user_type_time on events (user_id, type, at desc, id desc);
 
 -- Counts recent tries, to slow down password guessing. Old rows are deleted as new ones arrive.
 create table if not exists attempts (
@@ -38,6 +41,7 @@ create table if not exists attempts (
   at timestamptz not null default now()
 );
 create index if not exists attempts_key on attempts (key, at);
+create index if not exists attempts_at on attempts (at);
 
 -- What the 20 California practice tests ask about. Filled from bank/ by server/seed.ts.
 create table if not exists bank_topics (
@@ -140,6 +144,9 @@ create table if not exists answer_signals (
   primary key (user_id, visit, seq)
 );
 create index if not exists answer_signals_time on answer_signals (user_id, epoch, at);
+create index if not exists answer_signals_user_received on answer_signals (user_id, received_at desc);
+create index if not exists answer_signals_user_at on answer_signals (user_id, at, visit, seq);
+create index if not exists answer_signals_catchup on answer_signals (user_id, epoch, visit, seq) include (at);
 
 -- The latest state of each learner's models, so another device can carry on without starting from zero.
 create table if not exists learner_models (

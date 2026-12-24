@@ -11,7 +11,9 @@ describe('attacks', () => {
     for (let i = 0; i < 12; i++) codes.push((await bad.post('login', { username, password: `guess number ${i}` })).status)
     expect(codes.slice(0, 10).every((c) => c === 401)).toBe(true)
     expect(codes.slice(10)).toEqual([429, 429])
-    expect((await bad.post('login', { username, password: PASS })).status).toBe(429)
+    const blocked = await bad.post('login', { username, password: PASS })
+    expect(blocked.status).toBe(429)
+    expect(Number(blocked.headers.get('retry-after'))).toBe(900)
     expect((await new Browser().post('login', { username, password: PASS })).status).toBe(200)
   }, 30_000)
   it('counts guesses sent at the same moment', async () => {
@@ -32,6 +34,8 @@ describe('attacks', () => {
     const r = await handle(new Request(`https://${HOST}/api/logout`, { method: 'POST', headers: { host: HOST, 'content-type': 'application/json', cookie: b.cookie }, body: '{}' }))
     expect(r.status).toBe(403)
     expect((await b.post('sync', {}, { 'content-type': 'text/plain' })).status).toBe(415)
+    expect((await b.post('sync', {}, { 'content-type': 'application/json-patch+json' })).status).toBe(415)
+    expect((await b.post('sync', {}, { 'content-type': 'Application/JSON; charset=utf-8' })).status).toBe(200)
   })
   it('treats SQL in any field as plain text', async () => {
     const { b, username, id } = await join()

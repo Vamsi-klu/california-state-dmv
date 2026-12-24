@@ -1,4 +1,6 @@
+import { randomUUID } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
+import { setDb } from '../server/db'
 import { cleanEvent } from '../server/events'
 import { freshState } from '../src/lib/engine'
 import { Browser, PASS, db, ev, join } from './api-helpers'
@@ -24,8 +26,33 @@ describe('progress', () => {
     expect((await b.post('sync', { rev: 0, state: { ...freshState(), reason: `a\u0000b half \ud83d whole 🚗 typed \\u0000 \\ud83d` } })).json).toEqual({ rev: 1 })
     expect((await b.get('me')).json.state.reason).toBe('ab half  whole 🚗 typed \\u0000 \\ud83d')
   })
+  it('returns 409 instead of overwriting when rev is missing or invalid', async () => {
+    const { b } = await join()
+    const state = { ...freshState(), reason: 'Bad rev' }
+    for (const rev of [undefined, null, '0', -1, 1.5, 'abc']) {
+      const r = await b.post('sync', { ...(rev === undefined ? {} : { rev }), state })
+      expect(r.status, String(rev)).toBe(409)
+      expect(r.json).toMatchObject({ rev: 0, state: null, code: 'newer' })
+    }
+    expect((await b.post('sync', { rev: 0, state })).json).toEqual({ rev: 1 })
+  })
+  it('returns 401 instead of 500 when the account is deleted during a sync conflict', async () => {
+    const { b, id } = await join()
+    setDb({
+      query: async <T,>(sql: string, params?: unknown[]) => {
+        if (sql.startsWith('update users set state =')) await db.query('delete from users where id = $1', [id])
+        return db.query<T>(sql, params)
+      },
+    })
+    try {
+      const r = await b.post('sync', { rev: 0, state: { ...freshState(), reason: 'Gone' } })
+      expect(r.status).toBe(401)
+      expect(r.json).toMatchObject({ code: 'signed_out' })
+      expect(b.cookie).toBe('')
+    } finally { setDb(db) }
+  })
   it('needs a login', async () => {
-    for (const r of [await new Browser().post('sync', {}), await new Browser().get('me'), await new Browser().get('activity'), await new Browser().get('download')]) expect(r.status).toBe(401)
+    for (const r of [await new Browser().post('sync', {}), await new Browser().get('me'), await new Browser().get('activity'), await new Browser().get('download'), await new Browser().post('clear-log', {})]) expect(r.status).toBe(401)
   })
 })
 
@@ -90,5 +117,50 @@ describe('activity log', () => {
     expect(r.text).toContain(`"'=HYPERLINK(""http://x"")"`)
     expect(r.text).toContain('"one, ""two"""')
     expect(r.text.split('\r\n')[0]).toBe('time,what,q,rule,ok,given,where,ms,day,right,total,other')
+  })
+  it('streams long activity logs across pages without gaps or repeats', async () => {
+    const { b, id } = await join()
+    await db.query(
+      `insert into events (user_id, at, type, data)
+       select $1, '2026-12-22T09:00:00Z'::timestamptz + n * interval '1 microsecond', 'number_card', jsonb_build_object('card', 'c-' || n)
+       from generate_series(1, 2200) n`, [id])
+    const r = await b.get('download')
+    expect(r.status).toBe(200)
+    const lines = r.text.trimEnd().split('\r\n')
+    expect(lines).toHaveLength(2202)
+    expect(lines[0]).toBe('time,what,q,rule,ok,given,where,ms,day,right,total,other')
+    const cards = lines.filter((l) => l.includes(',number_card,'))
+    expect(cards).toHaveLength(2200)
+    expect(new Set(cards).size).toBe(2200)
+  })
+  it('clears only the caller activity log while keeping progress, signals, models and other users intact', async () => {
+    const ana = await join(undefined, { state: { ...freshState(), reason: 'Keep me' } })
+    const ben = await join()
+    const visit = randomUUID()
+    await ana.b.post('sync', { events: [ev('screen', { name: 'home' }), ev('replayed', { rule: 's-stop' })] })
+    await ben.b.post('sync', { events: [ev('destination_saved')] })
+    await ana.b.post('learn', {
+      epoch: 0,
+      signals: [{ visit, seq: 1, epoch: 0, at: new Date().toISOString(), about: 's-stop', q: 's-stop-1', kind: 'mc', topic: 'rules', where: 'study', ok: true, given: 'Stop', chars: 50, hard: false, taught: false, guessed: false, hour: 10, weekday: 1, pos: 1 }],
+      seen: { [visit]: 1 },
+      model: { version: 'm1', answers: 1, seen: { [visit]: 1 }, data: { ok: true } },
+    })
+    expect((await ana.b.get('clear-log')).status).toBe(405)
+    expect((await ana.b.post('clear-log', {}, { origin: 'https://evil.test' })).status).toBe(403)
+    const wrongUser = await ana.b.post('clear-log', {}, { 'x-user': ben.id })
+    expect(wrongUser.status).toBe(401)
+    expect(wrongUser.json).toMatchObject({ code: 'other_user' })
+    expect(wrongUser.set).toBeNull()
+    await db.query(`update sessions set last_seen = now() - interval '2 days' where user_id = $1`, [ana.id])
+    const cleared = await ana.b.post('clear-log', {})
+    expect(cleared.status).toBe(200)
+    expect(cleared.json).toEqual({ ok: true, deleted: 3 })
+    expect(cleared.set).toMatch(/Max-Age=5184000/)
+    expect((await ana.b.get('activity')).json.events).toEqual([])
+    expect((await ana.b.get('download')).text).toBe('time,what,q,rule,ok,given,where,ms,day,right,total,other\r\n')
+    expect((await ana.b.get('me')).json).toMatchObject({ state: { reason: 'Keep me' }, rev: 1 })
+    expect((await db.query<{ n: number }>('select count(*)::int as n from answer_signals where user_id = $1', [ana.id])).rows[0].n).toBe(1)
+    expect((await ana.b.get('learn?epoch=0')).json.model).toMatchObject({ answers: 1 })
+    expect((await ben.b.get('activity')).json.events.some((e: { type: string }) => e.type === 'destination_saved')).toBe(true)
   })
 })

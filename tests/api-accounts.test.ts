@@ -1,14 +1,21 @@
 import { describe, expect, it } from 'vitest'
+import { handle } from '../server/app'
 import { checkPassword, hashPassword, passwordProblem, usernameProblem } from '../server/security'
-import { Browser, PASS, db, ev, join, name } from './api-helpers'
+import { Browser, HOST, PASS, db, ev, join, name } from './api-helpers'
 
 describe('passwords', () => {
   it('stores salted hashes that only match the right password', async () => {
     const [a, b] = await Promise.all([hashPassword(PASS), hashPassword(PASS)])
     expect(a).not.toBe(b)
     expect(a).not.toContain('orange')
+    expect(a).toMatch(/^scrypt\$65536\$8\$1\$/)
     expect(await checkPassword(PASS, a)).toBe(true)
     expect(await checkPassword(PASS + ' ', a)).toBe(false)
+  })
+  it('still verifies existing scrypt p=2 password hashes from live accounts', async () => {
+    const legacy = 'scrypt$65536$8$2$bGVnYWN5U2FsdFNpeHRuIQ$5zVJm_XDndMREss8-hZjopXopHtnzEZOzdlX2--ToPg'
+    expect(await checkPassword(PASS, legacy)).toBe(true)
+    expect(await checkPassword('wrong password here', legacy)).toBe(false)
   })
   it('turns down weak passwords and odd usernames', () => {
     for (const p of ['short', 'password123', 'Password1234!', 'aaaaaaaaaaaa', '1234567890', 'sam-sam-sam-99']) expect(passwordProblem(p, 'sam'), p).toBeTruthy()
@@ -66,6 +73,17 @@ describe('accounts', () => {
     await db.query(`update sessions set last_seen = now() - interval '2 days', expires_at = now() + interval '3 days' where user_id = $1`, [id])
     expect((await b.get('me')).set).toMatch(/Max-Age=5184000/)
     expect((await db.query<{ far: boolean }>(`select expires_at > now() + interval '50 days' as far from sessions where user_id = $1`, [id])).rows[0].far).toBe(true)
+    await db.query(`update sessions set last_seen = now() - interval '2 days' where user_id = $1`, [id])
+    expect((await b.post('code', { password: PASS })).set).toMatch(/Max-Age=5184000/)
+    await db.query(`update sessions set last_seen = now() - interval '2 days' where user_id = $1`, [id])
+    expect((await b.post('password', { current: PASS, next: 'purple kettle ninety' })).set).toMatch(/Max-Age=5184000/)
+  })
+  it('answers GET and HEAD on health, and rejects HEAD elsewhere', async () => {
+    const b = new Browser()
+    expect(await b.get('health')).toMatchObject({ status: 200, json: { ok: true } })
+    const head = await handle(new Request(`https://${HOST}/api/health`, { method: 'HEAD', headers: { host: HOST } }))
+    expect([head.status, await head.text()]).toEqual([200, ''])
+    expect((await handle(new Request(`https://${HOST}/api/me`, { method: 'HEAD', headers: { host: HOST } }))).status).toBe(405)
   })
   it('changes the password and signs out other devices', async () => {
     const { b, username } = await join()

@@ -4,7 +4,7 @@ import { createHash, createHmac, randomBytes, scrypt, timingSafeEqual } from 'no
 
 const N = 2 ** 16
 const R = 8
-const P = 2
+const P = 1
 const KEYLEN = 32
 
 const derive = (password: string, salt: Buffer, n: number, r: number, p: number, len: number): Promise<Buffer> =>
@@ -18,17 +18,16 @@ export const hashPassword = async (password: string): Promise<string> => {
 
 export const checkPassword = async (password: string, stored: string): Promise<boolean> => {
   const [kind, n, r, p, salt, key] = stored.split('$')
-  if (kind !== 'scrypt') return false
+  if (kind !== 'scrypt' || !salt || !key) return false
   const want = Buffer.from(key, 'base64url')
   const got = await derive(password, Buffer.from(salt, 'base64url'), Number(n), Number(r), Number(p), want.length)
   return timingSafeEqual(got, want)
 }
 
-/** Used when the username does not exist, so a wrong name takes as long as a wrong password. */
-let decoy: Promise<string> | undefined
+/** Used when the username does not exist, so a wrong name takes as long as a wrong password. Precomputed so cold starts do not hash twice. */
+const DECOY = 'scrypt$65536$8$1$05gDLuT66FAF0BeqmdJMng$aiLn-ZZjlK2lkY1i5o3AqUhaRENOnfOzxm697qNdqVY'
 export const wasteTime = async (password: string): Promise<false> => {
-  decoy ??= hashPassword(randomBytes(12).toString('hex'))
-  await checkPassword(password, await decoy)
+  await checkPassword(password, DECOY)
   return false
 }
 

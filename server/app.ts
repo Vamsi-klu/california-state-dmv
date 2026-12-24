@@ -1,4 +1,6 @@
+import { waitUntil } from '@vercel/functions'
 import { getDb, together } from './db.js'
+import type { Db } from './db.js'
 import { cleanEvent } from './events.js'
 import { checkPassword, hashPassword, newRecoveryCode, newToken, passwordProblem, recoveryKey, sameText, scramble, sha256, usernameProblem, wasteTime } from './security.js'
 import { COLUMNS, SAVE_SIGNALS, cleanSeen, cleanSignals, toSignal } from './signals.js'
@@ -19,9 +21,15 @@ const CATCH_UP = 300
 const OLD_ANSWERS = 3_000
 /** Answers shown one by one on the dashboard. */
 const LATEST = 60
+const UTF8 = new TextEncoder()
 
-interface User { id: string; username: string; password_hash: string; recovery_hash: string; state: unknown; state_rev: number }
-class Stop extends Error { constructor(readonly status: number, readonly code: string, message: string, readonly extra: object = {}) { super(message) } }
+interface SlimUser { id: string; username: string; state_rev: number }
+interface FullUser extends SlimUser { state: unknown }
+interface AuthUser extends SlimUser { password_hash: string }
+interface LearnUser extends SlimUser { has_model: boolean; since: Date | string | null }
+interface User extends FullUser { password_hash: string; recovery_hash: string }
+interface StopExtra { clear?: true; retryAfter?: number }
+class Stop extends Error { constructor(readonly status: number, readonly code: string, message: string, readonly extra: StopExtra = {}) { super(message) } }
 
 /* ---------- Small helpers ---------- */
 
@@ -45,7 +53,7 @@ const checkOrigin = (req: Request) => {
 }
 
 const readBody = async (req: Request, max = MAX_BODY): Promise<Record<string, unknown>> => {
-  if (!req.headers.get('content-type')?.startsWith('application/json')) throw new Stop(415, 'type', 'Send JSON.')
+  if (!/^application\/json(?:\s*;|$)/i.test(req.headers.get('content-type') ?? '')) throw new Stop(415, 'type', 'Send JSON.')
   if (Number(req.headers.get('content-length') ?? 0) > max) throw new Stop(413, 'size', 'That is too much data.')
   const text = await req.text()
   if (text.length > max) throw new Stop(413, 'size', 'That is too much data.')
@@ -67,41 +75,76 @@ const readState = (v: unknown): string | null => {
   if (out.length > MAX_STATE) throw new Stop(413, 'size', 'That is too much data.')
   return out
 }
+const readRev = (v: unknown): number => (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 2_000_000_000 ? v : -1)
+
+const background = (task: Promise<unknown>) => {
+  const safe = task.catch(() => {})
+  try { waitUntil(safe) } catch { /* local/test runtime */ }
+}
 
 /** Counts this try first, then checks, so many tries at once cannot slip through. */
 const limit = async (key: string, max: number, minutes: number) => {
   const db = getDb()
   await db.query('insert into attempts (key) values ($1)', [key])
   const { rows } = await db.query<{ n: number }>(`select count(*)::int as n from attempts where key = $1 and at > now() - make_interval(mins => $2)`, [key, minutes])
-  if (rows[0].n > max) throw new Stop(429, 'slow_down', `Too many tries. Wait ${minutes >= 60 ? 'an hour' : `${minutes} minutes`} and try again.`)
+  if (rows[0].n > max) throw new Stop(429, 'slow_down', `Too many tries. Wait ${minutes >= 60 ? 'an hour' : `${minutes} minutes`} and try again.`, { retryAfter: minutes * 60 })
+}
+
+/**
+ * Checks several rate-limit buckets in two queries (one atomic insert, one CTE check).
+ * Later buckets are only incremented while the first (caller-scoped) bucket is still under its cap,
+ * so one attacker IP cannot fill a per-user bucket and lock out the owner.
+ */
+const limitMany = async (buckets: [key: string, max: number, minutes: number][]) => {
+  const [first, ...rest] = buckets
+  if (!rest.length) { await limit(first[0], first[1], first[2]); return }
+  const db = getDb()
+  const keys = buckets.map(([k]) => k)
+  await db.query(
+    `insert into attempts (key)
+     select k from unnest($1::text[]) as k
+     where k = $2 or (select count(*) from attempts where key = $2 and at > now() - make_interval(mins => $3)) < $4`,
+    [keys, first[0], first[2], first[1]])
+  const { rows } = await db.query<{ n: number; max: number; mins: number }>(
+    `select (select count(*)::int from attempts where key = c.k and at > now() - make_interval(mins => c.mins)) as n, c.lim as max, c.mins
+     from unnest($1::text[], $2::int[], $3::int[]) with ordinality as c(k, lim, mins, ord)
+     order by c.ord`,
+    [keys, buckets.map(([, max]) => max), buckets.map(([, , mins]) => mins)])
+  const hit = rows.find((r) => r.n > r.max)
+  if (hit) throw new Stop(429, 'slow_down', `Too many tries. Wait ${hit.mins >= 60 ? 'an hour' : `${hit.mins} minutes`} and try again.`, { retryAfter: hit.mins * 60 })
 }
 const forgive = (key: string) => getDb().query('delete from attempts where key = $1', [key])
 
-const log = (userId: string, type: string, data: object = {}) =>
-  getDb().query('insert into events (user_id, at, type, data) values ($1, now(), $2, $3::jsonb)', [userId, type, JSON.stringify(data)])
+const log = (userId: string, type: string, data: object = {}, db: Db = getDb()) =>
+  db.query('insert into events (user_id, at, type, data) values ($1, now(), $2, $3::jsonb)', [userId, type, JSON.stringify(data)])
 
 const findUser = async (username: string): Promise<User | undefined> =>
-  (await getDb().query<User>('select * from users where username_key = $1', [username.toLowerCase()])).rows[0]
+  (await getDb().query<User>('select id, username, password_hash, recovery_hash, state, state_rev from users where username_key = $1', [username.toLowerCase()])).rows[0]
 
-const openSession = async (userId: string): Promise<string> => {
+const openSession = async (userId: string, db: Db = getDb()): Promise<string> => {
   const token = newToken()
-  await getDb().query(`insert into sessions (token_hash, user_id, expires_at) values ($1, $2, now() + make_interval(days => $3))`, [sha256(token), userId, SESSION_DAYS])
-  await getDb().query(`delete from sessions where user_id = $1 and expires_at < now()`, [userId])
+  await db.query(`insert into sessions (token_hash, user_id, expires_at) values ($1, $2, now() + make_interval(days => $3))`, [sha256(token), userId, SESSION_DAYS])
   return token
 }
 
-const view = (u: Pick<User, 'id' | 'username' | 'state' | 'state_rev'>) => ({ user: { id: u.id, username: u.username }, state: u.state ?? null, rev: u.state_rev })
+const view = (u: Pick<FullUser, 'id' | 'username' | 'state' | 'state_rev'>) => ({ user: { id: u.id, username: u.username }, state: u.state ?? null, rev: u.state_rev })
 
 /** The cookie belongs to the whole browser. A page that is still open from before someone else logged in must not act for them, so pages say whose they are. */
 const otherUser = (req: Request, id: string): boolean => { const page = req.headers.get('x-user'); return !!page && page !== id }
 
 /** The signed-in user, and a fresh cookie once a day so regular users stay signed in. */
-const requireUser = async (req: Request): Promise<{ user: User; tokenHash: string; headers: Record<string, string> }> => {
+async function requireUser(req: Request): Promise<{ user: SlimUser; tokenHash: string; headers: Record<string, string> }>
+async function requireUser(req: Request, need: 'state'): Promise<{ user: FullUser; tokenHash: string; headers: Record<string, string> }>
+async function requireUser(req: Request, need: 'auth'): Promise<{ user: AuthUser; tokenHash: string; headers: Record<string, string> }>
+async function requireUser(req: Request, need: 'learn'): Promise<{ user: LearnUser; tokenHash: string; headers: Record<string, string> }>
+async function requireUser(req: Request, need?: 'state' | 'auth' | 'learn'): Promise<{ user: SlimUser; tokenHash: string; headers: Record<string, string> }> {
   const token = readCookie(req)
   if (!token) throw new Stop(401, 'signed_out', 'Log in to continue.')
   const tokenHash = sha256(token)
-  const { rows } = await getDb().query<User & { stale: boolean }>(
-    `select u.*, s.last_seen < now() - interval '1 day' as stale from sessions s join users u on u.id = s.user_id where s.token_hash = $1 and s.expires_at > now()`, [tokenHash])
+  const extra = need === 'state' ? ', u.state' : need === 'auth' ? ', u.password_hash' : need === 'learn' ? ', lm.user_id is not null as has_model, lm.since' : ''
+  const join = need === 'learn' ? ' left join learner_models lm on lm.user_id = u.id' : ''
+  const { rows } = await getDb().query<SlimUser & { stale: boolean }>(
+    `select u.id, u.username, u.state_rev${extra}, s.last_seen < now() - interval '1 day' as stale from sessions s join users u on u.id = s.user_id${join} where s.token_hash = $1 and s.expires_at > now()`, [tokenHash])
   const user = rows[0]
   if (!user) throw new Stop(401, 'signed_out', 'Log in to continue.', { clear: true })
   if (otherUser(req, user.id)) throw new Stop(401, 'other_user', 'Someone else is logged in here now. Log in again to go on.')
@@ -109,6 +152,9 @@ const requireUser = async (req: Request): Promise<{ user: User; tokenHash: strin
   await getDb().query(`update sessions set last_seen = now(), expires_at = now() + make_interval(days => $2) where token_hash = $1`, [tokenHash, SESSION_DAYS])
   return { user, tokenHash, headers: { 'set-cookie': cookie(token, SESSION_DAYS) } }
 }
+
+/** A time exactly as Postgres keeps it. JavaScript cuts it to milliseconds, and a page that starts at a cut time repeats or skips rows. */
+const exact = (column: string) => `to_char(${column} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`
 
 /* ---------- Actions ---------- */
 
@@ -122,15 +168,24 @@ const signup: Action = async (req) => {
   if (problem) throw new Stop(400, 'invalid', problem)
   const state = readState(b.state)
   await limit(`signup:${scramble(address(req))}`, 5, 60)
+  const key = username.toLowerCase()
+  const taken = await getDb().query('select 1 from users where username_key = $1', [key])
+  if (taken.rows[0]) throw new Stop(409, 'taken', 'That username is taken. Try another one.')
   const code = newRecoveryCode()
-  const { rows } = await getDb().query<User>(
-    `insert into users (username, username_key, password_hash, recovery_hash, state, state_rev) values ($1, $2, $3, $4, $5::jsonb, case when $5::text is null then 0 else 1 end)
-     on conflict (username_key) do nothing returning *`,
-    [username, username.toLowerCase(), await hashPassword(password), recoveryKey(code), state])
-  const user = rows[0]
-  if (!user) throw new Stop(409, 'taken', 'That username is taken. Try another one.')
-  await log(user.id, 'signed_up')
-  return reply(201, { ...view(user), recoveryCode: code }, { 'set-cookie': cookie(await openSession(user.id), SESSION_DAYS) })
+  const [passwordHash, rKey] = [await hashPassword(password), recoveryKey(code)]
+  const created = await together(async (db) => {
+    const { rows } = await db.query<FullUser>(
+      `insert into users (username, username_key, password_hash, recovery_hash, state, state_rev) values ($1, $2, $3, $4, $5::jsonb, case when $5::text is null then 0 else 1 end)
+       on conflict (username_key) do nothing returning id, username, state, state_rev`,
+      [username, key, passwordHash, rKey, state])
+    const user = rows[0]
+    if (!user) return null
+    const token = await openSession(user.id, db)
+    await log(user.id, 'signed_up', {}, db)
+    return { user, token }
+  })
+  if (!created) throw new Stop(409, 'taken', 'That username is taken. Try another one.')
+  return reply(201, { ...view(created.user), recoveryCode: code }, { 'set-cookie': cookie(created.token, SESSION_DAYS) })
 }
 
 const login: Action = async (req) => {
@@ -139,19 +194,17 @@ const login: Action = async (req) => {
   const password = text(b.password).slice(0, 1000)
   if (!username || !password) throw new Stop(400, 'invalid', 'Enter your username and password.')
   const ip = scramble(address(req))
-  const pair = `login:${scramble(username.toLowerCase())}:${ip}`
-  await limit(pair, 10, 15)
-  await limit(`login-ip:${ip}`, 50, 15)
-  await limit(`login-user:${scramble(username.toLowerCase())}`, 100, 60)
+  const uKey = scramble(username.toLowerCase())
+  const pair = `login:${uKey}:${ip}`
+  await limitMany([[pair, 10, 15], [`login-ip:${ip}`, 50, 15], [`login-user:${uKey}`, 100, 60]])
   const user = await findUser(username)
   const ok = user ? await checkPassword(password, user.password_hash) : await wasteTime(password)
   if (!user || !ok) {
     if (user) await log(user.id, 'login_failed')
     throw new Stop(401, 'wrong', 'That username and password do not match.')
   }
-  await forgive(pair)
-  await log(user.id, 'logged_in')
-  return reply(200, view(user), { 'set-cookie': cookie(await openSession(user.id), SESSION_DAYS) })
+  const [, , token] = await Promise.all([forgive(pair), log(user.id, 'logged_in'), openSession(user.id)])
+  return reply(200, view(user), { 'set-cookie': cookie(token, SESSION_DAYS) })
 }
 
 const recover: Action = async (req) => {
@@ -159,20 +212,27 @@ const recover: Action = async (req) => {
   const username = text(b.username).trim().slice(0, 100)
   const password = text(b.password)
   const ip = scramble(address(req))
-  await limit(`recover:${ip}`, 10, 60)
+  const buckets: [string, number, number][] = [[`recover:${ip}`, 10, 60]]
+  if (username) buckets.push([`recover-user:${scramble(username.toLowerCase())}`, 20, 60])
+  await limitMany(buckets)
   const user = await findUser(username)
   if (!user || !sameText(recoveryKey(text(b.code)), user.recovery_hash)) throw new Stop(401, 'wrong', 'That username and recovery code do not match.')
   const problem = passwordProblem(password, user.username)
   if (problem) throw new Stop(400, 'invalid', problem)
   const code = newRecoveryCode()
-  await getDb().query('update users set password_hash = $2, recovery_hash = $3 where id = $1', [user.id, await hashPassword(password), recoveryKey(code)])
-  await getDb().query('delete from sessions where user_id = $1', [user.id])
-  await log(user.id, 'password_reset')
-  return reply(200, { ...view(user), recoveryCode: code }, { 'set-cookie': cookie(await openSession(user.id), SESSION_DAYS) })
+  const [passwordHash, rKey] = [await hashPassword(password), recoveryKey(code)]
+  const token = await together(async (db) => {
+    await db.query('update users set password_hash = $2, recovery_hash = $3 where id = $1', [user.id, passwordHash, rKey])
+    await db.query('delete from sessions where user_id = $1', [user.id])
+    const t = await openSession(user.id, db)
+    await log(user.id, 'password_reset', {}, db)
+    return t
+  })
+  return reply(200, { ...view(user), recoveryCode: code }, { 'set-cookie': cookie(token, SESSION_DAYS) })
 }
 
 const me: Action = async (req) => {
-  const { user, headers } = await requireUser(req)
+  const { user, headers } = await requireUser(req, 'state')
   return reply(200, view(user), headers)
 }
 
@@ -180,44 +240,58 @@ const logout: Action = async (req) => {
   const b = await readBody(req)
   const token = readCookie(req)
   if (token) {
-    const { rows: [now] } = await getDb().query<{ user_id: string }>('select user_id from sessions where token_hash = $1', [sha256(token)])
-    if (now && otherUser(req, now.user_id)) return reply(200, { ok: true })
-    const { rows } = await getDb().query<{ user_id: string }>('delete from sessions where token_hash = $1 returning user_id', [sha256(token)])
-    if (rows[0]) {
-      if (b.everywhere === true) await getDb().query('delete from sessions where user_id = $1', [rows[0].user_id])
-      await log(rows[0].user_id, b.everywhere === true ? 'logged_out_everywhere' : 'logged_out')
+    const page = req.headers.get('x-user') || null
+    const { rows: [row] } = await getDb().query<{ deleted: string | null; other: boolean }>(
+      `with del as (
+         delete from sessions where token_hash = $1 and ($2::text is null or user_id::text = $2) returning user_id
+       )
+       select (select user_id from del) as deleted,
+              exists(select 1 from sessions where token_hash = $1 and $2::text is not null and user_id::text <> $2) as other`,
+      [sha256(token), page])
+    if (row?.other) return reply(200, { ok: true })
+    if (row?.deleted) {
+      await Promise.all([
+        ...(b.everywhere === true ? [getDb().query('delete from sessions where user_id = $1', [row.deleted])] : []),
+        log(row.deleted, b.everywhere === true ? 'logged_out_everywhere' : 'logged_out'),
+      ])
     }
   }
   return reply(200, { ok: true }, { 'set-cookie': cookie('', 0) })
 }
 
 const changePassword: Action = async (req) => {
-  const { user, tokenHash } = await requireUser(req)
+  const { user, tokenHash, headers } = await requireUser(req, 'auth')
   const b = await readBody(req)
   await limit(`password:${user.id}`, 10, 15)
   if (!(await checkPassword(text(b.current).slice(0, 1000), user.password_hash))) throw new Stop(401, 'wrong', 'Your current password is not right.')
   const next = text(b.next)
   const problem = passwordProblem(next, user.username)
   if (problem) throw new Stop(400, 'invalid', problem)
-  await getDb().query('update users set password_hash = $2 where id = $1', [user.id, await hashPassword(next)])
-  await getDb().query('delete from sessions where user_id = $1 and token_hash <> $2', [user.id, tokenHash])
-  await log(user.id, 'password_changed')
-  return reply(200, { ok: true })
+  const passwordHash = await hashPassword(next)
+  await together(async (db) => {
+    await db.query('update users set password_hash = $2 where id = $1', [user.id, passwordHash])
+    await db.query('delete from sessions where user_id = $1 and token_hash <> $2', [user.id, tokenHash])
+    await log(user.id, 'password_changed', {}, db)
+  })
+  return reply(200, { ok: true }, headers)
 }
 
 const newCode: Action = async (req) => {
-  const { user } = await requireUser(req)
+  const { user, headers } = await requireUser(req, 'auth')
   const b = await readBody(req)
   await limit(`password:${user.id}`, 10, 15)
   if (!(await checkPassword(text(b.password).slice(0, 1000), user.password_hash))) throw new Stop(401, 'wrong', 'Your password is not right.')
   const code = newRecoveryCode()
-  await getDb().query('update users set recovery_hash = $2 where id = $1', [user.id, recoveryKey(code)])
-  await log(user.id, 'recovery_code_made')
-  return reply(200, { recoveryCode: code })
+  const rKey = recoveryKey(code)
+  await together(async (db) => {
+    await db.query('update users set recovery_hash = $2 where id = $1', [user.id, rKey])
+    await log(user.id, 'recovery_code_made', {}, db)
+  })
+  return reply(200, { recoveryCode: code }, headers)
 }
 
 const deleteAccount: Action = async (req) => {
-  const { user } = await requireUser(req)
+  const { user } = await requireUser(req, 'auth')
   const b = await readBody(req)
   await limit(`password:${user.id}`, 10, 15)
   if (!(await checkPassword(text(b.password).slice(0, 1000), user.password_hash))) throw new Stop(401, 'wrong', 'Your password is not right.')
@@ -231,37 +305,56 @@ const sync: Action = async (req) => {
   const b = await readBody(req)
   const events = (Array.isArray(b.events) ? b.events : []).slice(0, MAX_EVENTS).map((e) => cleanEvent(e)).filter((e) => e !== null)
   if (events.length) {
-    const { rows } = await getDb().query<{ n: number }>(`select count(*)::int as n from events where user_id = $1 and received_at > now() - interval '1 day'`, [user.id])
-    if (rows[0].n < EVENTS_PER_DAY) {
-      await getDb().query(
-        `insert into events (user_id, client_id, at, type, data)
-         select $1, (e->>'id')::uuid, (e->>'at')::timestamptz, e->>'type', e->'data' from jsonb_array_elements($2::jsonb) e
-         on conflict (user_id, client_id) do nothing`, [user.id, JSON.stringify(events)])
-    }
+    await getDb().query(
+      `insert into events (user_id, client_id, at, type, data)
+       select $1, (e->>'id')::uuid, (e->>'at')::timestamptz, e->>'type', e->'data' from jsonb_array_elements($2::jsonb) e
+       where (select count(*) from events where user_id = $1 and received_at > now() - interval '1 day') < $3
+       on conflict (user_id, client_id) do nothing`, [user.id, JSON.stringify(events), EVENTS_PER_DAY])
   }
   const state = readState(b.state)
   if (state === null) return reply(200, { rev: user.state_rev }, headers)
   const { rows } = await getDb().query<{ state_rev: number }>(
-    'update users set state = $3::jsonb, state_rev = state_rev + 1 where id = $1 and state_rev = $2 returning state_rev', [user.id, Number(b.rev) | 0, state])
+    'update users set state = $3::jsonb, state_rev = state_rev + 1 where id = $1 and state_rev = $2 returning state_rev', [user.id, readRev(b.rev), state])
   if (rows[0]) return reply(200, { rev: rows[0].state_rev }, headers)
-  const now = await getDb().query<User>('select * from users where id = $1', [user.id])
+  const now = await getDb().query<FullUser>('select id, username, state, state_rev from users where id = $1', [user.id])
+  if (!now.rows[0]) throw new Stop(401, 'signed_out', 'Log in to continue.', { clear: true })
   return reply(409, { ...view(now.rows[0]), code: 'newer' }, headers)
 }
 
+/** Cached serialized question bank for warm invocations, keyed by bank version and updated_at. */
+let bankCache: { db: Db; key: string; json: string } | undefined
+
 /** The question bank. A browser that already has this version is told so instead of getting it again. */
 const bank: Action = async (req) => {
-  const { headers } = await requireUser(req)
-  const { rows: [meta] } = await getDb().query<{ version: string }>('select version from bank_meta')
+  if (!readCookie(req)) throw new Stop(401, 'signed_out', 'Log in to continue.')
+  const db = getDb()
+  const [authRes, metaRes] = await Promise.allSettled([
+    requireUser(req),
+    db.query<{ version: string; updated_at: string }>(`select version, ${exact('updated_at')} as updated_at from bank_meta`),
+  ])
+  if (authRes.status === 'rejected') throw authRes.reason
+  if (metaRes.status === 'rejected') throw metaRes.reason
+  const { headers } = authRes.value
+  const meta = metaRes.value.rows[0]
   if (!meta) throw new Stop(503, 'empty', 'The questions are not ready yet. Try again in a minute.')
   if (new URL(req.url).searchParams.get('have') === meta.version) return reply(200, { version: meta.version, same: true }, headers)
-  const { rows: [all] } = await getDb().query<{ bank: unknown }>(
-    `select jsonb_build_object(
-       'version', (select version from bank_meta),
-       'topics', (select jsonb_agg(jsonb_build_object('id', id, 'name', name, 'blurb', blurb) order by sort) from bank_topics),
-       'facts', (select jsonb_agg(jsonb_strip_nulls(jsonb_build_object('id', f.id, 'topic', f.topic_id, 'say', f.say, 'from', to_jsonb(f.asked_in), 'see', f.see, 'note', f.note, 'extra', nullif(f.extra, false),
-          'questions', (select jsonb_agg(q.body order by q.sort) from bank_questions q where q.fact_id = f.id))) order by f.sort) from bank_facts f)
-     ) as bank`)
-  return reply(200, all.bank, headers)
+  const key = `${meta.version}:${meta.updated_at}`
+  if (bankCache?.db !== db || bankCache.key !== key) {
+    const { rows: [all] } = await db.query<{ bank: unknown }>(
+      `with qs as (
+         select fact_id, jsonb_agg(body order by sort) as questions
+         from bank_questions
+         group by fact_id
+       )
+       select jsonb_build_object(
+         'version', $1::text,
+         'topics', (select jsonb_agg(jsonb_build_object('id', id, 'name', name, 'blurb', blurb) order by sort) from bank_topics),
+         'facts', (select jsonb_agg(jsonb_strip_nulls(jsonb_build_object('id', f.id, 'topic', f.topic_id, 'say', f.say, 'from', to_jsonb(f.asked_in), 'see', f.see, 'note', f.note, 'extra', nullif(f.extra, false),
+           'questions', qs.questions)) order by f.sort) from bank_facts f left join qs on qs.fact_id = f.id)
+       ) as bank`, [meta.version])
+    bankCache = { db, key, json: JSON.stringify(all.bank) }
+  }
+  return new Response(bankCache.json, { status: 200, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers } })
 }
 
 /* ---------- What the instructor learns from ---------- */
@@ -285,34 +378,46 @@ const erasedAt = (since: Date | string | null | undefined): string | null => (si
  * A browser that has not heard of the last erase may still hold what was erased, so nothing it sends is saved until it knows.
  */
 const learn: Action = async (req) => {
-  const { user, headers } = await requireUser(req)
+  const { user, headers } = await requireUser(req, 'learn')
   const b = await readBody(req, MAX_LEARN)
   const epoch = readEpoch(b.epoch)
   const rows = cleanSignals(b.signals, MAX_SIGNALS)
   const model = readModel(b.model)
   const db = getDb()
-  const { rows: [kept] } = await db.query<{ since: Date | string | null }>('select since from learner_models where user_id = $1', [user.id])
-  if (!kept) await db.query('insert into learner_models (user_id) values ($1) on conflict do nothing', [user.id])
-  const since = erasedAt(kept?.since)
+  let rawSince = user.since
+  if (!user.has_model) {
+    const { rows: [ensured] } = await db.query<{ since: Date | string | null }>(
+      'insert into learner_models (user_id) values ($1) on conflict (user_id) do update set user_id = learner_models.user_id returning since', [user.id])
+    rawSince = ensured?.since ?? null
+  }
+  const since = erasedAt(rawSince)
   if (since === (text(b.since) || null)) {
-    if (rows.length) {
-      const { rows: [today] } = await db.query<{ n: number }>(`select count(*)::int as n from answer_signals where user_id = $1 and received_at > now() - interval '1 day'`, [user.id])
-      if (today.n < SIGNALS_PER_DAY) await db.query(SAVE_SIGNALS, [user.id, JSON.stringify(rows), since])
-    }
+    const writes: Promise<unknown>[] = []
+    if (rows.length) writes.push(db.query(SAVE_SIGNALS, [user.id, JSON.stringify(rows), since, SIGNALS_PER_DAY]))
     /* Models that learned from fewer answers never replace better ones. */
-    if (model) await db.query(
+    if (model) writes.push(db.query(
       `insert into learner_models as m (user_id, epoch, version, answers, seen, data) values ($1, $2, $3, $4, $5::jsonb, $6::jsonb)
        on conflict (user_id) do update set epoch = excluded.epoch, version = excluded.version, answers = excluded.answers, seen = excluded.seen, data = excluded.data, updated_at = now()
-       where (excluded.epoch, excluded.answers) >= (m.epoch, m.answers) and m.since is not distinct from $7::timestamptz`, [user.id, epoch, model.version, model.answers, JSON.stringify(model.seen), model.data, since])
+       where (excluded.epoch, excluded.answers) >= (m.epoch, m.answers) and m.since is not distinct from $7::timestamptz`, [user.id, epoch, model.version, model.answers, JSON.stringify(model.seen), model.data, since]))
+    if (writes.length) await Promise.all(writes)
   }
   /* A browser whose models are not loaded has no use for them yet. */
   if (b.seen === null) return reply(200, { signals: [], more: false, since, now: Date.now() }, headers)
   /* Oldest first, and always in number order within one visit, so "highest number known" stays true when it takes several trips. */
   const { rows: missing } = await db.query(
-    `select ${COLUMNS.join(', ')} from (
-       select a.*, max(a.at) over (partition by a.visit order by a.seq) as turn from answer_signals a left join jsonb_each_text($3::jsonb) k on k.key = a.visit::text
-       where a.user_id = $1 and a.epoch = $2 and a.seq > coalesce(k.value::int, 0)
-     ) x order by turn, visit, seq limit ${CATCH_UP + 1}`, [user.id, epoch, JSON.stringify(cleanSeen(b.seen))])
+    `with seen as (
+       select key::uuid as visit, value::int as seq from jsonb_each_text($3::jsonb)
+     ),
+     keys as (
+       select visit, seq, turn from (
+         select a.visit, a.seq, max(a.at) over (partition by a.visit order by a.seq) as turn
+         from answer_signals a left join seen k on k.visit = a.visit
+         where a.user_id = $1 and a.epoch = $2 and a.seq > coalesce(k.seq, 0)
+       ) x order by turn, visit, seq limit ${CATCH_UP + 1}
+     )
+     select ${COLUMNS.map((c) => `a.${c}`).join(', ')}
+     from keys join answer_signals a on a.user_id = $1 and a.visit = keys.visit and a.seq = keys.seq
+     order by keys.turn, keys.visit, keys.seq`, [user.id, epoch, JSON.stringify(cleanSeen(b.seen))])
   return reply(200, { signals: missing.slice(0, CATCH_UP).map(toSignal), more: missing.length > CATCH_UP, since, now: Date.now() }, headers)
 }
 
@@ -321,32 +426,41 @@ const learned: Action = async (req) => {
   const { user, headers } = await requireUser(req)
   const q = new URL(req.url).searchParams, epoch = readEpoch(q.get('epoch'))
   const db = getDb()
-  const { rows: [m] } = await db.query<{ epoch: number; version: string; answers: number; seen: unknown; data: unknown; since: Date | string | null; updated_at: Date | string }>(
+  const wantOld = q.get('old') === '1'
+  const modelQuery = db.query<{ epoch: number; version: string; answers: number; seen: unknown; data: unknown; since: Date | string | null; updated_at: Date | string }>(
     'select epoch, version, answers, seen, data, since, updated_at from learner_models where user_id = $1', [user.id])
-  const body: Record<string, unknown> = {
-    model: m && m.data !== null && m.epoch === epoch ? { version: m.version, answers: m.answers, seen: m.seen, data: m.data, at: new Date(m.updated_at).toISOString() } : null,
-    since: erasedAt(m?.since), now: Date.now(),
+  if (!wantOld) {
+    const { rows: [m] } = await modelQuery
+    return reply(200, {
+      model: m && m.data !== null && m.epoch === epoch ? { version: m.version, answers: m.answers, seen: m.seen, data: m.data, at: new Date(m.updated_at).toISOString() } : null,
+      since: erasedAt(m?.since), now: Date.now(),
+    }, headers)
   }
-  if (q.get('old') === '1') {
+  const [{ rows: [m] }, { rows }, { rows: latest }] = await Promise.all([
+    modelQuery,
     /* Log entries with `signal` have a measured answer of their own. */
-    const { rows } = await db.query<{ at: Date | string; data: Record<string, unknown> }>(
+    db.query<{ at: Date | string; data: Record<string, unknown> }>(
       `select at, data from (
          select e.at, e.id, e.data from events e where e.user_id = $1 and e.type = 'answer' and e.data ? 'q' and e.data ? 'ok' and not e.data ? 'signal'
            and e.at > coalesce((select max(r.at) from events r where r.user_id = $1 and r.type = 'progress_reset'), '-infinity')
            and e.at > coalesce((select l.since from learner_models l where l.user_id = $1), '-infinity')
          order by e.at desc, e.id desc limit ${OLD_ANSWERS}
-       ) x order by at, id`, [user.id])
-    const { rows: latest } = await db.query(`select ${COLUMNS.join(', ')} from answer_signals where user_id = $1 and epoch = $2 order by at desc, visit, seq desc limit ${LATEST}`, [user.id, epoch])
-    body.recent = latest.map(toSignal)
-    body.old = rows.map(({ at, data: d }) => ({ at: new Date(at).toISOString(), q: d.q, rule: d.rule, ok: d.ok, ms: d.ms, where: d.where }))
-  }
-  return reply(200, body, headers)
+       ) x order by at, id`, [user.id]),
+    db.query(`select ${COLUMNS.join(', ')} from answer_signals where user_id = $1 and epoch = $2 order by at desc, visit, seq desc limit ${LATEST}`, [user.id, epoch]),
+  ])
+  return reply(200, {
+    model: m && m.data !== null && m.epoch === epoch ? { version: m.version, answers: m.answers, seen: m.seen, data: m.data, at: new Date(m.updated_at).toISOString() } : null,
+    since: erasedAt(m?.since), now: Date.now(),
+    recent: latest.map(toSignal),
+    old: rows.map(({ at, data: d }) => ({ at: new Date(at).toISOString(), q: d.q, rule: d.rule, ok: d.ok, ms: d.ms, where: d.where })),
+  }, headers)
 }
 
 /** Erases every measured answer and the models. The activity log stays. */
 const forget: Action = async (req) => {
   const { user, headers } = await requireUser(req)
   await readBody(req)
+  await limit(`forget:${user.id}`, 20, 15)
   /* First the date, which waits for answers that are being saved this moment and keeps out later ones. Then everything that is there. */
   const since = await together(async (db) => {
     const { rows: [m] } = await db.query<{ since: Date | string }>(
@@ -359,11 +473,18 @@ const forget: Action = async (req) => {
   return reply(200, { ok: true, since, now: Date.now() }, headers)
 }
 
+/** Deletes the user's activity log while keeping progress, sessions, signals and models intact. */
+const clearLog: Action = async (req) => {
+  const { user, headers } = await requireUser(req)
+  await readBody(req)
+  await limit(`clear-log:${user.id}`, 20, 15)
+  const { rows: [{ n }] } = await getDb().query<{ n: number }>(
+    'with del as (delete from events where user_id = $1 returning 1) select count(*)::int as n from del', [user.id])
+  return reply(200, { ok: true, deleted: n }, headers)
+}
+
 const ACCOUNT = ['signed_up', 'logged_in', 'login_failed', 'logged_out', 'logged_out_everywhere', 'password_changed', 'password_reset', 'recovery_code_made']
 const PRACTICE = ['answer', 'card_read', 'day_started', 'day_finished', 'exam_started', 'exam_finished', 'coaching_started', 'coaching_finished', 'coaching_skipped', 'rest_stop', 'left_early', 'drill_started', 'drill_finished', 'drive_started', 'drive_finished']
-
-/** A time exactly as Postgres keeps it. JavaScript cuts it to milliseconds, and a page that starts at a cut time repeats or skips rows. */
-const exact = (column: string) => `to_char(${column} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`
 
 const activity: Action = async (req) => {
   const { user, headers } = await requireUser(req)
@@ -371,19 +492,21 @@ const activity: Action = async (req) => {
   const show = q.get('show')
   const before = q.get('before')?.match(/^(\d{4}-\d\d-\d\dT[\d:.]+Z)_(\d{1,18})$/)
   const types = show === 'practice' ? PRACTICE : show === 'account' ? ACCOUNT : null
-  const { rows } = await getDb().query<{ id: string; at: Date | string; mark: string; type: string; data: unknown }>(
+  const db = getDb()
+  const pageQuery = db.query<{ id: string; at: Date | string; mark: string; type: string; data: unknown }>(
     `select id::text as id, at, ${exact('at')} as mark, type, data from events
      where user_id = $1 and ($2::text[] is null or type = any($2)) and ($3::timestamptz is null or (events.at, events.id) < ($3::timestamptz, $4::bigint))
      order by events.at desc, events.id desc limit 51`, [user.id, types, before?.[1] ?? null, before?.[2] ?? 0])
-  const page = rows.slice(0, 50), last = page[page.length - 1]
-  const body: Record<string, unknown> = { events: page.map(({ id, at, type, data }) => ({ id, at: new Date(at).toISOString(), type, data })), next: rows.length > 50 ? `${last.mark}_${last.id}` : null }
-  if (!before) {
-    const s = await getDb().query(
+  const [{ rows }, summary] = await Promise.all([
+    pageQuery,
+    before ? Promise.resolve(undefined) : db.query(
       `select count(*)::int as events, count(*) filter (where type = 'answer')::int as answers, count(*) filter (where type = 'answer' and data->>'ok' = 'true')::int as right,
         coalesce(round(avg(least((data->>'ms')::bigint, 120000)) filter (where type = 'answer' and data ? 'ms')), 0)::int as ms, count(*) filter (where type = 'logged_in')::int as logins
-       from events where user_id = $1`, [user.id])
-    body.summary = s.rows[0]
-  }
+       from events where user_id = $1`, [user.id]),
+  ])
+  const page = rows.slice(0, 50), last = page[page.length - 1]
+  const body: Record<string, unknown> = { events: page.map(({ id, at, type, data }) => ({ id, at: new Date(at).toISOString(), type, data })), next: rows.length > 50 ? `${last.mark}_${last.id}` : null }
+  if (summary) body.summary = summary.rows[0]
   return reply(200, body, headers)
 }
 
@@ -393,21 +516,38 @@ const cell = (v: unknown) => {
   if (typeof v !== 'number' && /^[=+\-@\t\r]/.test(s)) s = `'${s}`
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
 }
+
+/** Activity log as a spreadsheet. Streamed page by page so large histories stay within Vercel's payload limit. */
 const download: Action = async (req) => {
   const { user, headers } = await requireUser(req)
-  const { rows } = await getDb().query<{ at: Date | string; type: string; data: Record<string, unknown> }>('select at, type, data from events where user_id = $1 order by at, id limit 100000', [user.id])
+  await limit(`download:${user.id}`, 30, 15)
+  const db = getDb()
   const cols = ['q', 'rule', 'ok', 'given', 'where', 'ms', 'day', 'right', 'total']
-  const lines = [['time', 'what', ...cols, 'other'].join(',')]
-  for (const r of rows) {
-    const rest = Object.fromEntries(Object.entries(r.data).filter(([k]) => !cols.includes(k) && k !== 'signal'))
-    lines.push([new Date(r.at).toISOString(), r.type, ...cols.map((c) => r.data[c]), Object.keys(rest).length ? JSON.stringify(rest) : ''].map(cell).join(','))
-  }
-  return new Response(lines.join('\r\n') + '\r\n', { headers: { ...headers, 'content-type': 'text/csv; charset=utf-8', 'cache-control': 'no-store', 'content-disposition': 'attachment; filename="permit-activity.csv"' } })
+  const page = async (after?: { mark: string; id: string }) => (await db.query<{ id: string; at: Date | string; mark: string; type: string; data: Record<string, unknown> }>(
+    `select id::text as id, at, ${exact('at')} as mark, type, data from events
+     where user_id = $1 and ($2::timestamptz is null or (at, id) > ($2::timestamptz, $3::bigint))
+     order by at, id limit 1000`,
+    [user.id, after?.mark ?? null, after?.id ?? null])).rows
+  let rows = await page()
+  const body = new ReadableStream<Uint8Array>({
+    start: (c) => c.enqueue(UTF8.encode(`${['time', 'what', ...cols, 'other'].join(',')}\r\n`)),
+    pull: async (c) => {
+      if (!rows.length) { c.close(); return }
+      const chunk = rows.map((r) => {
+        const rest = Object.fromEntries(Object.entries(r.data).filter(([k]) => !cols.includes(k) && k !== 'signal'))
+        return `${[new Date(r.at).toISOString(), r.type, ...cols.map((k) => r.data[k]), Object.keys(rest).length ? JSON.stringify(rest) : ''].map(cell).join(',')}\r\n`
+      }).join('')
+      c.enqueue(UTF8.encode(chunk))
+      rows = rows.length < 1000 ? [] : await page(rows[rows.length - 1])
+    },
+  })
+  return new Response(body, { headers: { ...headers, 'content-type': 'text/csv; charset=utf-8', 'cache-control': 'no-store', 'content-disposition': 'attachment; filename="permit-activity.csv"' } })
 }
 
 /** Every measured answer as a spreadsheet. Sent page by page, because Vercel limits a reply that is sent in one piece. */
 const signals: Action = async (req) => {
   const { user, headers } = await requireUser(req)
+  await limit(`signals:${user.id}`, 30, 15)
   const db = getDb()
   const cols = ['at', ...COLUMNS.filter((c) => c !== 'at'), 'received_at']
   const page = async (after?: Record<string, unknown>) => (await db.query(
@@ -416,10 +556,10 @@ const signals: Action = async (req) => {
   const show = (v: unknown) => cell(v instanceof Date ? v.toISOString() : v && typeof v === 'object' ? JSON.stringify(v) : v)
   let rows = await page()
   const body = new ReadableStream<Uint8Array>({
-    start: (c) => c.enqueue(new TextEncoder().encode(`${cols.join(',')}\r\n`)),
+    start: (c) => c.enqueue(UTF8.encode(`${cols.join(',')}\r\n`)),
     pull: async (c) => {
       if (!rows.length) { c.close(); return }
-      c.enqueue(new TextEncoder().encode(rows.map((r) => `${cols.map((k) => show(r[k])).join(',')}\r\n`).join('')))
+      c.enqueue(UTF8.encode(rows.map((r) => `${cols.map((k) => show(r[k])).join(',')}\r\n`).join('')))
       rows = rows.length < 1000 ? [] : await page(rows[rows.length - 1])
     },
   })
@@ -429,22 +569,38 @@ const signals: Action = async (req) => {
 const health: Action = async () => { await getDb().query('select 1 from users limit 1'); return reply(200, { ok: true }) }
 
 const GET: Record<string, Action> = { me, activity, download, bank, learn: learned, signals, health }
-const POST: Record<string, Action> = { signup, login, recover, logout, password: changePassword, code: newCode, delete: deleteAccount, sync, learn, forget }
+const POST: Record<string, Action> = { signup, login, recover, logout, password: changePassword, code: newCode, delete: deleteAccount, sync, learn, forget, 'clear-log': clearLog }
 
 export const handle = async (req: Request): Promise<Response> => {
   const name = new URL(req.url).pathname.replace(/^\/api\//, '').replace(/\/$/, '')
   try {
+    if (req.method === 'HEAD' && name === 'health') {
+      const out = await health(req)
+      return new Response(null, { status: out.status, headers: out.headers })
+    }
     const table = req.method === 'GET' ? GET : req.method === 'POST' ? POST : null
     const action = table && Object.hasOwn(table, name) ? table[name] : undefined
     if (!action) return reply(Object.hasOwn(GET, name) || Object.hasOwn(POST, name) ? 405 : 404, { error: 'Not found.', code: 'missing' })
     if (req.method === 'POST') checkOrigin(req)
-    /* Now and then, clear out old tries. */
-    if (req.method === 'POST' && Math.random() < 0.02) await getDb().query(`delete from attempts where at < now() - interval '1 day'`)
+    /* Now and then, clear out old tries and expired sessions in the background. */
+    if (req.method === 'POST' && Math.random() < 0.02) {
+      const db = getDb()
+      background(Promise.all([
+        db.query(`delete from attempts where at < now() - interval '1 day'`),
+        db.query(`delete from sessions where expires_at < now()`),
+      ]))
+    }
     return await action(req)
   } catch (e) {
-    if (e instanceof Stop) return reply(e.status, { error: e.message, code: e.code }, 'clear' in e.extra ? { 'set-cookie': cookie('', 0) } : {})
+    if (e instanceof Stop) {
+      const headers: Record<string, string> = {}
+      if (e.extra.clear) headers['set-cookie'] = cookie('', 0)
+      if (e.extra.retryAfter !== undefined) headers['retry-after'] = String(e.extra.retryAfter)
+      return reply(e.status, { error: e.message, code: e.code }, headers)
+    }
     /* The log gets the cause. The visitor does not. */
-    console.error(JSON.stringify({ at: `api/${name}`, message: e instanceof Error ? e.message : String(e) }))
+    const pgCode = e && typeof e === 'object' && 'code' in e && typeof (e as { code: unknown }).code === 'string' ? (e as { code: string }).code : undefined
+    console.error(JSON.stringify({ at: `api/${name}`, message: e instanceof Error ? e.message : String(e), ...(pgCode ? { pgCode } : {}) }))
     return reply(500, { error: 'Something went wrong on our side. Try again in a minute.', code: 'server' })
   }
 }
