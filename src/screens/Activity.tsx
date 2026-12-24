@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import type { MouseEvent } from 'react'
 import { CONCEPT, QUESTION } from '../data'
 import { ApiError, api } from '../lib/account'
 import type { Loaded } from '../lib/bank'
@@ -60,28 +61,88 @@ export const describe = ({ type, data: d }: Entry, bank?: Loaded): { title: stri
   }
 }
 
-const dateLine = (iso: string) => new Date(iso).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })
-const timeLine = (iso: string) => new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
+const DATE_FMT = new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric' })
+const TIME_FMT = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' })
+const dateLine = (iso: string) => DATE_FMT.format(new Date(iso))
+const timeLine = (iso: string) => TIME_FMT.format(new Date(iso))
 
-export const Activity = ({ before, bank, onHome }: { /** Sends anything still waiting, so the list is complete. */ before: () => Promise<unknown>; /** For the words of questions from the 20 tests. */ bank?: Loaded; onHome: () => void }) => {
+export const ClearLog = ({ step, error, onConfirm, onCancel }: { step: 'ask' | 'busy'; error: string; onConfirm: () => void; onCancel: () => void }) => (
+  <div className="sure" role="group" aria-label="Delete your activity log">
+    <p>This deletes your activity log for good. Your scores, topics and account stay. You cannot undo it.</p>
+    <div className="actions">
+      <button type="button" className="danger" disabled={step === 'busy'} onClick={onConfirm}>{step === 'busy' ? 'Deleting' : 'Yes, delete log'}</button>
+      <button type="button" className="quiet" disabled={step === 'busy'} autoFocus onClick={onCancel}>Keep it</button>
+    </div>
+    {error && <p className="alert" role="alert">{error}</p>}
+  </div>
+)
+
+export interface ActivityProps {
+  /** Sends anything still waiting, so the list is complete. */
+  before: () => Promise<unknown>
+  /** For the words of questions from the 20 tests. */
+  bank?: Loaded
+  /** Deletes the user's activity log on the server and clears local queued events. */
+  onClearLog?: () => Promise<void>
+  onHome: () => void
+}
+
+export const Activity = ({ before, bank, onClearLog, onHome }: ActivityProps) => {
   const [show, setShow] = useState<Show>('all')
   const [page, setPage] = useState<Page>()
   const [summary, setSummary] = useState<Page['summary']>()
   const [error, setError] = useState('')
+  const [moreError, setMoreError] = useState('')
+  const [dlError, setDlError] = useState('')
+  const [dlBusy, setDlBusy] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [attempt, setAttempt] = useState(0)
+  const [clearStep, setClearStep] = useState<'' | 'ask' | 'busy' | 'done'>('')
+  const [clearError, setClearError] = useState('')
 
   useEffect(() => {
     let live = true
-    setPage(undefined); setError('')
+    setPage(undefined); setError(''); setMoreError(''); setDlError(''); setClearStep(''); setClearError('')
     before().then(() => api<Page>(`activity?show=${show}`)).then((p) => { if (live) { setPage(p); setSummary(p.summary) } }).catch((e: ApiError) => { if (live) setError(e.message) })
     return () => { live = false }
-  }, [show]) // eslint-disable-line
+  }, [show, attempt]) // eslint-disable-line
 
   const more = async () => {
     if (!page?.next) return
-    setBusy(true)
-    try { const p = await api<Page>(`activity?show=${show}&before=${encodeURIComponent(page.next)}`); setPage({ events: [...page.events, ...p.events], next: p.next }) } catch (e) { setError((e as ApiError).message) } finally { setBusy(false) }
+    setBusy(true); setMoreError('')
+    try { const p = await api<Page>(`activity?show=${show}&before=${encodeURIComponent(page.next)}`); setPage({ events: [...page.events, ...p.events], next: p.next }) } catch (e) { setMoreError((e as ApiError).message) } finally { setBusy(false) }
   }
+  const download = async (e: MouseEvent<HTMLAnchorElement>) => {
+    e.preventDefault()
+    if (dlBusy) return
+    setDlBusy(true); setDlError('')
+    try {
+      await before()
+      const res = await fetch('/api/download', { cache: 'no-store' })
+      if (!res.ok) {
+        const j = await res.json().catch(() => null) as { error?: string } | null
+        throw new Error(j?.error ?? (res.status === 401 ? 'Your login has ended. Log in again to download.' : 'Could not download right now. Try again in a minute.'))
+      }
+      const blob = await res.blob()
+      const url = URL.createObjectURL(blob)
+      const a = Object.assign(document.createElement('a'), { href: url, download: 'permit-activity.csv' })
+      document.body.append(a); a.click(); a.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 2000)
+    } catch (err) {
+      setDlError(err instanceof TypeError ? 'You seem to be offline. Reconnect and try again.' : (err as Error).message)
+    } finally { setDlBusy(false) }
+  }
+  const clearLog = async () => {
+    if (!onClearLog) return
+    setClearStep('busy'); setClearError('')
+    try {
+      await onClearLog()
+      setPage({ events: [], next: null })
+      setSummary({ events: 0, answers: 0, right: 0, ms: 0, logins: 0 })
+      setClearStep('done')
+    } catch (e) { setClearError((e as Error).message); setClearStep('ask') }
+  }
+  const hasEvents = !!page && (page.events.length > 0 || (summary?.events ?? 0) > 0)
   const days: { day: string; items: Entry[] }[] = []
   for (const e of page?.events ?? []) { const day = dateLine(e.at); const last = days[days.length - 1]; if (last?.day === day) last.items.push(e); else days.push({ day, items: [e] }) }
 
@@ -93,19 +154,31 @@ export const Activity = ({ before, bank, onHome }: { /** Sends anything still wa
       <div className="legs light" role="radiogroup" aria-label="What to show">
         {([['all', 'Everything'], ['practice', 'Practice'], ['account', 'Account']] as const).map(([v, label]) => <label key={v}><input type="radio" name="show" checked={show === v} onChange={() => setShow(v)} /><span><b>{label}</b></span></label>)}
       </div>
-      {error && <p className="alert" role="alert">{error}</p>}
+      {error && (
+        <>
+          <p className="alert" role="alert">{error}</p>
+          <div className="actions"><button type="button" className="go" onClick={() => setAttempt((n) => n + 1)}>Try again</button></div>
+        </>
+      )}
       {!page && !error && <p role="status">Loading</p>}
-      {page && !page.events.length && <p>Nothing here yet.</p>}
+      {page && !page.events.length && clearStep !== 'done' && <p>Nothing here yet.</p>}
+      {clearStep === 'done' && <p role="status">Your activity log is deleted.</p>}
       {days.map((d) => (
         <section key={d.day}>
           <h2>{d.day}</h2>
           <ul className="log">{d.items.map((e) => { const x = describe(e, bank); return <li key={e.id} className={x.mood}><time dateTime={e.at}>{timeLine(e.at)}</time><div><p>{x.title}</p>{x.detail && <p className="small">{x.detail}</p>}</div></li> })}</ul>
         </section>
       ))}
-      <div className="actions">
-        {page?.next && <button type="button" className="go" disabled={busy} onClick={more}>Show older</button>}
-        {!!page?.events.length && <a className="quiet" href="/api/download" download>Download everything</a>}
-      </div>
+      {(page?.next || hasEvents) && (
+        <div className="actions">
+          {page?.next && <button type="button" className="go" disabled={busy} onClick={more}>{busy ? 'Loading' : 'Show older'}</button>}
+          {!!page?.events.length && <a className="quiet" href="/api/download" download="permit-activity.csv" aria-disabled={dlBusy || undefined} onClick={download}>{dlBusy ? 'Downloading' : 'Download everything'}</a>}
+          {onClearLog && hasEvents && clearStep !== 'ask' && clearStep !== 'busy' && <button type="button" className="quiet" onClick={() => { setClearStep('ask'); setClearError('') }}>Delete log</button>}
+        </div>
+      )}
+      {moreError && <p className="alert" role="alert">{moreError}</p>}
+      {dlError && <p className="alert" role="alert">{dlError}</p>}
+      {(clearStep === 'ask' || clearStep === 'busy') && <ClearLog step={clearStep} error={clearError} onConfirm={clearLog} onCancel={() => { setClearStep(''); setClearError('') }} />}
     </main>
   )
 }

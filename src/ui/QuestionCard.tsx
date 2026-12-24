@@ -6,7 +6,7 @@ import { AnsweredContext, useWatch } from '../lib/signals'
 import type { OnAnswer } from '../lib/signals'
 import { TopCar } from './Road'
 import { SceneView } from './SceneView'
-import { VisualView } from './bits'
+import { VisualView, useNumberKeys } from './bits'
 import { useFresh, useReadFirst } from './fresh'
 
 interface Props<Q = Question> {
@@ -15,6 +15,17 @@ interface Props<Q = Question> {
   result?: boolean
   /** `given` is what was picked, in words. `ms` is how long it took, and `how` is what happened on the way there. */
   onAnswer: OnAnswer
+  /** Element id(s) providing extra context for the question heading (such as why it was picked or a second try). */
+  describedBy?: string
+  /** When measuring is paused, do not attach input/timing watchers. */
+  paused?: boolean
+  /** Optional seed so returning from "Back to the rule" keeps choices in the same order. */
+  seed?: number
+}
+
+const seededRand = (seed: number) => {
+  let s = seed | 0 || 1
+  return () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296 }
 }
 
 /** Questions whose picture shows the right answer once it is locked in. */
@@ -27,8 +38,8 @@ export const QuestionCard = (props: Props) => {
   /* Before useWatch, so it stops a stray tap before that hears of it. */
   const fresh = useFresh()
   const heading = useReadFirst()
-  const watch = useWatch(card, props.result === undefined)
-  const p: Parts<Question> = { ...props, onAnswer: (ok, given) => props.onAnswer(ok, given, Math.round(performance.now() - shownAt.current), watch.take()), onChange: () => watch.change() }
+  const watch = useWatch(card, props.result === undefined && !props.paused)
+  const p: Parts<Question> = { ...props, onAnswer: (ok, given) => props.onAnswer(ok, given, props.paused ? 0 : Math.round(performance.now() - shownAt.current), watch.take()), onChange: () => { if (!props.paused) watch.change() } }
   const hint = { mc: '', verdict: 'Legal or not?', dial: 'Slide to your answer', order: 'Tap the steps in order', tap: '', wheels: '', pick: '' }[q.kind]
   const sceneInside = q.kind === 'tap' || q.kind === 'wheels'
   const bench = useRef<HTMLDivElement>(null)
@@ -41,7 +52,7 @@ export const QuestionCard = (props: Props) => {
   return (
     <div className={`question kind-${q.kind} ${fresh}`} data-q={q.id} ref={card}>
       <div className="board">
-        <h1 id="question-text" ref={heading} tabIndex={-1}>{q.q}</h1>
+        <h1 id="question-text" ref={heading} tabIndex={-1} aria-describedby={props.describedBy}>{q.q}</h1>
         {hint && <p>{hint}</p>}
       </div>
       <div className="workbench" ref={bench}>
@@ -63,23 +74,12 @@ export const QuestionCard = (props: Props) => {
 type Parts<Q> = Omit<Props<Q>, 'onAnswer'> & { onAnswer: (ok: boolean, given: string) => void; /** The learner took back or swapped an answer. */ onChange: () => void }
 const mark = (done: boolean, ok: boolean, mine: boolean) => (!done ? '' : ok ? 'good' : mine ? 'bad' : 'dim')
 
-/** The number keys pick an answer. */
-const useNumberKeys = (count: number, pick: (i: number) => void) => {
-  const latest = useRef(pick)
-  latest.current = pick
-  useEffect(() => {
-    const f = (e: KeyboardEvent) => { const n = Number(e.key) - 1; if (n >= 0 && n < count && !e.metaKey && !e.ctrlKey) latest.current(n) }
-    addEventListener('keydown', f)
-    return () => removeEventListener('keydown', f)
-  }, [count])
-}
-
-const Choices = ({ q, result, onAnswer }: Parts<McQ>) => {
+const Choices = ({ q, result, seed, onAnswer }: Parts<McQ>) => {
   const [mine, setMine] = useState<number>()
-  const list = useMemo(() => shuffle(choicesFor(q)), [q])
+  const list = useMemo(() => shuffle(choicesFor(q), seed !== undefined ? seededRand(seed) : Math.random), [q, seed])
   const done = result !== undefined
   const pick = (i: number) => { if (done) return; setMine(i); onAnswer(list[i].ok, list[i].text) }
-  useNumberKeys(3, pick)
+  useNumberKeys(list.length, pick)
   return (
     <div className="plates" role="group" aria-labelledby="question-text">
       {list.map((c, i) => (
@@ -90,9 +90,9 @@ const Choices = ({ q, result, onAnswer }: Parts<McQ>) => {
 }
 
 /** Four pictures, one of them right. */
-const Pick = ({ q, result, onAnswer }: Parts<PickQ>) => {
+const Pick = ({ q, result, seed, onAnswer }: Parts<PickQ>) => {
   const [mine, setMine] = useState<number>()
-  const list = useMemo(() => shuffle(q.options.map((v, i) => ({ v, ok: i === 0 }))), [q])
+  const list = useMemo(() => shuffle(q.options.map((v, i) => ({ v, ok: i === 0 })), seed !== undefined ? seededRand(seed) : Math.random), [q, seed])
   const done = result !== undefined
   const pick = (i: number) => { if (done) return; setMine(i); onAnswer(list[i].ok, visualText(list[i].v)) }
   useNumberKeys(list.length, pick)
@@ -106,7 +106,8 @@ const Pick = ({ q, result, onAnswer }: Parts<PickQ>) => {
 const Verdict = ({ q, result, onAnswer }: Parts<VerdictQ>) => {
   const [mine, setMine] = useState<boolean>()
   const done = result !== undefined
-  const pick = (v: boolean) => { setMine(v); onAnswer(v === q.legal, v ? 'Legal' : 'Not legal') }
+  const pick = (v: boolean) => { if (done) return; setMine(v); onAnswer(v === q.legal, v ? 'Legal' : 'Not legal') }
+  useNumberKeys(2, (i) => pick(i === 0))
   return (
     <div className="verdict" role="group" aria-labelledby="question-text">
       {[true, false].map((v) => (
@@ -138,8 +139,8 @@ const Dial = ({ q, result, onAnswer, onChange }: Parts<DialQ>) => {
       {done && !result && <p className="answer-tag">Right answer</p>}
       <div className={q.unit === 'mph' ? 'limit-sign' : 'distance-sign'}>
         {q.unit === 'mph' && <span>Speed limit</span>}
-        <output>{num}</output>
-        {unit && q.unit !== 'mph' && <span>{unit}</span>}
+        <output>{num}{q.unit !== '%' && <span className="sr-only"> {q.unit}</span>}</output>
+        {unit && q.unit !== 'mph' && <span aria-hidden="true">{unit}</span>}
       </div>
       <div className="slider">
         <button type="button" aria-label="Less" disabled={done || v <= q.min} onClick={() => move(-1)}>−</button>
@@ -152,15 +153,17 @@ const Dial = ({ q, result, onAnswer, onChange }: Parts<DialQ>) => {
   )
 }
 
-const Order = ({ q, result, onAnswer, onChange }: Parts<OrderQ>) => {
+const Order = ({ q, result, seed, onAnswer, onChange }: Parts<OrderQ>) => {
   const list = useMemo(() => {
-    let l = shuffle(q.steps)
-    while (l.every((x, i) => x === q.steps[i])) l = shuffle(q.steps)
+    const rand = seed !== undefined ? seededRand(seed) : Math.random
+    let l = shuffle(q.steps, rand)
+    while (l.every((x, i) => x === q.steps[i])) l = shuffle(q.steps, rand)
     return l
-  }, [q])
+  }, [q, seed])
   const [picked, setPicked] = useState<string[]>([])
   const done = result !== undefined
-  const toggle = (s: string) => { if (picked.includes(s)) { onChange(); setPicked(picked.filter((x) => x !== s)) } else setPicked([...picked, s]) }
+  const toggle = (s: string) => { if (done) return; if (picked.includes(s)) { onChange(); setPicked(picked.filter((x) => x !== s)) } else setPicked([...picked, s]) }
+  useNumberKeys(list.length, (i) => toggle(list[i]))
   const rows = done ? q.steps : list
   return (
     <div className="order">

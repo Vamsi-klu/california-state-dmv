@@ -3,11 +3,14 @@ import type { FormEvent } from 'react'
 import { ApiError, api, clearGuest, guestProgress, settle } from '../lib/account'
 import type { Account, SignedIn } from '../lib/account'
 import { CodeBox } from '../ui/bits'
+import { useReadFirst } from '../ui/fresh'
 import { Postcard, SideCar } from '../ui/Postcard'
 import { ThemeButton } from '../ui/SiteBar'
 
 type Mode = 'login' | 'signup' | 'recover'
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches
+
+const MODE_TITLE: Record<Mode, string> = { login: 'Log in', signup: 'Create account', recover: 'Reset password' }
 
 export const Login = ({ note, onIn }: { note?: string; onIn: (a: Account) => void }) => {
   const [mode, setMode] = useState<Mode>('login')
@@ -18,7 +21,7 @@ export const Login = ({ note, onIn }: { note?: string; onIn: (a: Account) => voi
   const [guest] = useState(guestProgress)
   const [saveCode, setSaveCode] = useState<{ code: string; user: Account }>()
   const form = useRef<HTMLFormElement>(null)
-  useEffect(() => { document.title = 'Log in | Permit Road Trip' }, [])
+  useEffect(() => { document.title = `${MODE_TITLE[mode]} | Permit Road Trip` }, [mode])
 
   const enter = (user: Account) => { setOpen(true); setTimeout(() => onIn(user), calm() ? 0 : 1150) }
   const submit = async (e: FormEvent) => {
@@ -54,12 +57,7 @@ export const Login = ({ note, onIn }: { note?: string; onIn: (a: Account) => voi
       </section>
       <section className="console">
         {saveCode ? (
-          <div className="start code-card">
-            <h2>Save your recovery code</h2>
-            <p>There is no email on your account, so this code is the only way back in if you forget your password. You will not see it again.</p>
-            <CodeBox code={saveCode.code} />
-            <button type="button" className="go big" onClick={() => enter(saveCode.user)}>I saved it, let's drive</button>
-          </div>
+          <SaveCodeCard code={saveCode.code} onDone={() => enter(saveCode.user)} />
         ) : (
           <form ref={form} className="start" onSubmit={submit} aria-busy={busy}>
             {note && !error && <p className="pep" role="status">{note}</p>}
@@ -86,5 +84,22 @@ export const Login = ({ note, onIn }: { note?: string; onIn: (a: Account) => voi
         )}
       </section>
     </main>
+  )
+}
+
+const SaveCodeCard = ({ code, onDone }: { code: string; onDone: () => void }) => {
+  const heading = useReadFirst()
+  useEffect(() => {
+    const warn = (e: BeforeUnloadEvent) => { e.preventDefault() }
+    addEventListener('beforeunload', warn)
+    return () => removeEventListener('beforeunload', warn)
+  }, [])
+  return (
+    <div className="start code-card">
+      <h2 ref={heading} tabIndex={-1}>Save your recovery code</h2>
+      <p>There is no email on your account, so this code is the only way back in if you forget your password. You will not see it again.</p>
+      <CodeBox code={code} />
+      <button type="button" className="go big" onClick={onDone}>I saved it, let's drive</button>
+    </div>
   )
 }

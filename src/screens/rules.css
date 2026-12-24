@@ -5,6 +5,7 @@
 .rules-page section { margin-top: 26px; } .rules-page section > p { color: var(--muted); font-size: var(--sm); font-variant-numeric: tabular-nums; }
 .rule-list { display: grid; grid-template-columns: 1fr 1fr; gap: 0 36px; margin-top: 10px; border-top: 2px solid var(--ink); }
 .rule-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--line); }
+.rule-list li:nth-child(n + 21) { content-visibility: auto; contain-intrinsic-size: auto 53px; }
 .rule-list a { flex: 1; display: flex; align-items: center; min-height: 52px; padding: 10px 0 7px; font-weight: 700; line-height: 1.25; text-decoration: none; } .rule-list a:hover { text-decoration: underline; text-decoration-thickness: 2px; }
 .rule-list span { flex: none; font-size: var(--sm); font-weight: 750; } .rule-list .known { color: var(--link); } .rule-list .missed { padding: 0; color: var(--warm-text); }
 

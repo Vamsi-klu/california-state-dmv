@@ -1,9 +1,15 @@
+import { readFileSync } from 'node:fs'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { QUESTION, RULES } from '../src/data'
 import { advance, answer, freshState, markStudied, shownBefore, startDay, studyCard } from '../src/lib/engine'
 import { plain, sentences } from '../src/lib/points'
 import { mistakesText } from '../src/lib/share'
-import { findRules } from '../src/screens/Rules'
+import { Lesson } from '../src/screens/Lesson'
+import { Result } from '../src/screens/Result'
+import { Rules, findRules } from '../src/screens/Rules'
+import { CodeBox } from '../src/ui/bits'
 
 const today = '2026-12-22'
 
@@ -46,5 +52,27 @@ describe('the search in the rule book', () => {
     expect(findRules('BUS school').map((r) => r.id)).toContain('y-bus')
     expect(findRules('hydrant 15').map((r) => r.id)).toEqual(['p-hydrant'])
     expect(findRules('bus unicorn')).toEqual([])
+  })
+  it('remounts TeachCard with key={id} and focuses headings on rule turns, coaching done, and results', () => {
+    const src = readFileSync('src/screens/Rules.tsx', 'utf8')
+    expect(src).toContain('<TeachCard key={id}')
+
+    const user = { id: 'u1', username: 'alex' }
+    const r0 = renderToStaticMarkup(createElement(Rules, { part: RULES[0].id, state: freshState(), user, go: () => {}, onHome: () => {} }))
+    const r1 = renderToStaticMarkup(createElement(Rules, { part: RULES[1].id, state: freshState(), user, go: () => {}, onHome: () => {} }))
+    expect(r0).toContain(`Rule 1 of ${RULES.length}`)
+    expect(r0).toContain('<h1 tabindex="-1">')
+    expect(r1).toContain(`Rule 2 of ${RULES.length}`)
+
+    const doneHtml = renderToStaticMarkup(createElement(Lesson, { ids: [], concepts: {}, pick: () => QUESTION.values().next().value!, onProve: () => {}, done: { label: 'Back home', go: () => {} }, onMore: () => {}, onLeave: () => {} }))
+    expect(doneHtml).toContain('<h1 tabindex="-1">Nothing to fix</h1>')
+
+    const ses = startDay(freshState(), 1, today).session!
+    const resultHtml = renderToStaticMarkup(createElement(Result, { session: ses, waiting: 0, onCoach: () => {}, onHome: () => {} }))
+    expect(resultHtml).toContain('<h1 tabindex="-1">Day 1 done</h1>')
+
+    const codeHtml = renderToStaticMarkup(createElement(CodeBox, { code: 'AAAA-BBBB-CCCC-DDDD-EEEE' }))
+    expect(codeHtml).toContain('<output>AAAA-BBBB-CCCC-DDDD-EEEE</output>')
+    expect(codeHtml).toContain('role="status"')
   })
 })

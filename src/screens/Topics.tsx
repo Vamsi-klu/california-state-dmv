@@ -47,8 +47,14 @@ export const Topics = (p: TopicsProps) => {
 }
 
 type Ready = TopicsProps & { bank: Loaded; /** The drill in progress, if it can still be played. */ open?: Drill }
-/** The page address is taken by the screens, so links inside a page scroll by hand. */
-const jump = (id: string) => document.getElementById(id)?.scrollIntoView()
+/** The page address is taken by the screens, so links inside a page scroll and move focus by hand. */
+const jump = (id: string) => {
+  const el = document.getElementById(id)
+  if (!el) return
+  const calm = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches
+  el.scrollIntoView({ behavior: calm ? 'auto' : 'smooth' })
+  el.focus({ preventScroll: true })
+}
 
 /** Known, to fix and new, as one bar. The words next to it say the same. */
 const Bar = ({ known, missed, of }: { known: number; missed: number; of: number }) => (
@@ -81,7 +87,7 @@ const Overview = ({ bank, state, open, onStart, onResume, onDrop, onHome }: Read
         </div>
       </section>
 
-      <section id="all-topics">
+      <section id="all-topics" tabIndex={-1}>
         <h2>{bank.topics.length} topics</h2>
         <ol className="exits">
           {bank.topics.map((t, i) => {
@@ -103,7 +109,7 @@ const Overview = ({ bank, state, open, onStart, onResume, onDrop, onHome }: Read
         </ol>
       </section>
 
-      <section id="all-tests">
+      <section id="all-tests" tabIndex={-1}>
         <h2>The {TESTS.length} practice tests</h2>
         <p>{TEST_LEN} questions each, {EXAM_PASS} to pass. You see the answer after every question.</p>
         <ol className="shields">

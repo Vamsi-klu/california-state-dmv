@@ -7,6 +7,7 @@ import type { How } from '../lib/signals'
 import { buzz, play } from '../lib/sound'
 import { Back, Petals, StepBack } from '../ui/bits'
 import { Feedback } from '../ui/Feedback'
+import { useReadFirst } from '../ui/fresh'
 import { QuestionCard } from '../ui/QuestionCard'
 import { TeachCard } from '../ui/TeachCard'
 
@@ -17,8 +18,8 @@ interface Props {
   pick: (concept: string) => Question
   onProve: (qid: string, ok: boolean, given: string, ms: number, how: How) => void
   done: { label: string; go: () => void }
-  /** Starts another round when more mistakes are waiting. */
-  onMore: () => void
+  /** Starts another round when more mistakes are waiting. Passes rules given up in this round so the next round skips them. */
+  onMore: (givenUpIds?: string[]) => void
   onLeave: () => void
 }
 interface Card { id: string; tries: number; missed?: { q: string; given?: string } }
@@ -34,7 +35,8 @@ export const Lesson = ({ ids, concepts, pick, onProve, done, onMore, onLeave }: 
   const [result, setResult] = useState<boolean>()
   const [given, setGiven] = useState('')
   const [fixed, setFixed] = useState(0)
-  const [givenUp, setGivenUp] = useState(0)
+  const [givenUpIds, setGivenUpIds] = useState<string[]>([])
+  const [seed, setSeed] = useState(1)
   const now = cards[0]
   const track = useTrack()
   const logged = useRef('')
@@ -46,26 +48,17 @@ export const Lesson = ({ ids, concepts, pick, onProve, done, onMore, onLeave }: 
   }, [now, total, fixed, track])
 
   if (!now) {
-    const waiting = ids.length - givenUp
-    return (
-      <main className="lesson-done">
-        {total > 0 && fixed === total && <Petals />}
-        <h1>{total === 0 ? 'Nothing to fix' : fixed === total ? 'All fixed' : `${fixed} of ${total} fixed`}</h1>
-        <p>{total === 0 ? 'You have no missed rules waiting.' : fixed === total ? 'You got every one right on a new question. Each comes back in your next test, to make sure it sticks.' : 'The rest will be waiting in your next coaching session.'}</p>
-        <div className="actions">
-          {waiting > 0 && <button type="button" className="go" onClick={onMore}>Coach me on {waiting} more</button>}
-          <button type="button" className={waiting > 0 ? 'quiet' : 'go'} onClick={done.go}>{done.label}</button>
-        </div>
-      </main>
-    )
+    const givenUpSet = new Set(givenUpIds)
+    const waiting = ids.filter((id) => !givenUpSet.has(id)).length
+    return <LessonDone total={total} fixed={fixed} waiting={waiting} done={done} onMore={() => onMore(givenUpIds)} />
   }
 
   const next = () => {
     const rest = cards.slice(1)
     if (result) setFixed((n) => n + 1)
     else if (now.tries < 2) rest.push(card(now.id, now.tries + 1))
-    else setGivenUp((n) => n + 1)
-    setCards(rest); setQ(undefined); setResult(undefined); window.scrollTo(0, 0)
+    else setGivenUpIds((list) => (list.includes(now.id) ? list : [...list, now.id]))
+    setCards(rest); setQ(undefined); setResult(undefined); setSeed((n) => n + 1); window.scrollTo(0, 0)
   }
   return (
     <main className="lesson">
@@ -77,12 +70,27 @@ export const Lesson = ({ ids, concepts, pick, onProve, done, onMore, onLeave }: 
         ? <TeachCard key={`${now.id}-${now.tries}`} id={now.id} missed={now.missed} button={q ? 'Back to the question' : 'Got it, test me'} onNext={() => { if (!q) setQ(pick(now.id)); setReading(false); window.scrollTo(0, 0) }} />
         : (
           <>
-            <QuestionCard key={`${q.id}-${now.tries}`} q={q} result={result} onAnswer={(ok, given, ms, how) => { play(ok ? 'right' : 'wrong'); buzz(ok); setResult(ok); setGiven(given); onProve(q.id, ok, given, ms, how) }} />
+            <QuestionCard key={`${q.id}-${now.tries}`} q={q} result={result} seed={seed} onAnswer={(ok, given, ms, how) => { play(ok ? 'right' : 'wrong'); buzz(ok); setResult(ok); setGiven(given); onProve(q.id, ok, given, ms, how) }} />
             {result !== undefined && <Feedback q={q} ok={result} given={given} note={result ? 'Fixed.' : now.tries < 2 ? 'We will come back to this one in a minute.' : 'This one waits for your next coaching session.'} next="Next" onNext={next} />}
             {result === undefined && <div className="step-row"><StepBack onClick={() => { track('rule_opened', { rule: now.id }); setReading(true); window.scrollTo(0, 0) }}>Back to the rule</StepBack></div>}
           </>
         )}
       {!q && done.label !== 'Back home' && <button type="button" className="quiet skip" onClick={() => { track('coaching_skipped'); done.go() }}>Skip coaching for now</button>}
+    </main>
+  )
+}
+
+const LessonDone = ({ total, fixed, waiting, done, onMore }: { total: number; fixed: number; waiting: number; done: Props['done']; onMore: () => void }) => {
+  const heading = useReadFirst()
+  return (
+    <main className="lesson-done">
+      {total > 0 && fixed === total && <Petals />}
+      <h1 ref={heading} tabIndex={-1}>{total === 0 ? 'Nothing to fix' : fixed === total ? 'All fixed' : `${fixed} of ${total} fixed`}</h1>
+      <p>{total === 0 ? 'You have no missed rules waiting.' : fixed === total ? 'You got every one right on a new question. Each comes back in your next test, to make sure it sticks.' : 'The rest will be waiting in your next coaching session.'}</p>
+      <div className="actions">
+        {waiting > 0 && <button type="button" className="go" onClick={onMore}>Coach me on {waiting} more</button>}
+        <button type="button" className={waiting > 0 ? 'quiet' : 'go'} onClick={done.go}>{done.label}</button>
+      </div>
     </main>
   )
 }

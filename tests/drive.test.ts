@@ -10,7 +10,7 @@ import type { Question } from '../src/data'
 import { indexBank } from '../src/lib/bank'
 import { answerText, visualText } from '../src/lib/engine'
 import type { Pick } from '../src/lib/instructor'
-import { Outlook, Shift, why } from '../src/screens/Drive'
+import { Inside, Outlook, Shift, shouldRest, why } from '../src/screens/Drive'
 import { Feedback } from '../src/ui/Feedback'
 import { QuestionCard } from '../src/ui/QuestionCard'
 
@@ -90,6 +90,12 @@ describe('the panel after an answer', () => {
     expect(panel({ q }, false, q.a[2])).toContain(`You picked: ${q.a[2]}Right answer: ${q.a[0]}`)
     expect(panel({ q }, false, q.a[2])).toContain(CONCEPT.get(q.concept)!.hook)
   })
+  it('links the feedback body to the Next button for screen readers', () => {
+    const q = QUESTIONS.find((x) => x.kind === 'mc')!
+    const html = renderToStaticMarkup(createElement(Feedback, { q, ok: false, given: 'Wrong', next: 'Next', onNext: () => {} }))
+    expect(html).toContain('id="feedback-body"')
+    expect(html).toContain('aria-describedby="feedback-body"')
+  })
 })
 
 describe('a question card after a reload', () => {
@@ -101,5 +107,38 @@ describe('a question card after a reload', () => {
     expect(html).not.toMatch(/class="[^"]*\bbad\b/)
     expect(text(show(dial, true))).not.toContain('Right answer')
     expect(text(show(dial))).not.toContain('Right answer')
+  })
+  it('includes the unit inside the dial output for screen readers', () => {
+    const html = show(dial, true)
+    const out = html.match(/<output>(.*?)<\/output>/)?.[1] ?? ''
+    expect(text(out)).toContain(dial.unit)
+  })
+})
+
+describe('drive rest stop & paused measuring', () => {
+  it('triggers a rest stop label on full leg or fatigue after 5 answers', () => {
+    expect(shouldRest(9, false)).toBe(false)
+    expect(shouldRest(10, false)).toBe(true)
+    expect(shouldRest(4, true)).toBe(false)
+    expect(shouldRest(5, true)).toBe(true)
+    expect(shouldRest(7, true)).toBe(true)
+  })
+  it('hides timing details in Inside when measuring is paused', () => {
+    const bank = indexBank(BANK), mind = newMind(bank)
+    const step = { units: [0], ok: true, p: 0.7, said: { memory: 0.7, skill: 0.7, regression: 0.7, network: 0.7 }, before: 0.6, given: 0.8, after: 0.8, gain: 0.01, z: -0.2 }
+    const pick = { d: { unit: 0, move: 0, offers: [1, 1, 0, 0, 0, 0, 0, 0], values: [1, 0.5, 0, 0, 0, 0, 0, 0], trial: false }, move: 'repair', q: bank.facts[0].questions[0], fact: bank.facts[0], taught: false } as unknown as Pick
+    const measured = { ms: 4200, how: { first: 1200, switches: 1, looks: 2, away: 0, idle: 1000, scrolls: 0, input: 'mouse' as const, trace: [] } }
+
+    const active = renderToStaticMarkup(createElement(Inside, { open: true, onToggle: () => {}, step, measured, paused: false, pick, mind }))
+    expect(active).toContain('Time to answer')
+    expect(active).toContain('4.2 seconds')
+    expect(active).toContain('First move after')
+
+    const paused = renderToStaticMarkup(createElement(Inside, { open: true, onToggle: () => {}, step, measured: undefined, paused: true, pick, mind }))
+    expect(paused).toContain('Measuring is paused, so timing and changes of mind were not recorded.')
+    expect(paused).not.toContain('Time to answer')
+    expect(paused).not.toContain('First move after')
+    expect(paused).toContain('What the models expected')
+    expect(paused).toContain('Why this strategy')
   })
 })

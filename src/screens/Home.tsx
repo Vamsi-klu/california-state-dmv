@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { RULES } from '../data'
 import { DAYS, addDays, bestTest, currentDay, dayStatus, daysBetween, lessonQueue, openingLesson, passedTest, pieces, planFor, readiness, solidCount, streak, tripDone } from '../lib/engine'
@@ -37,6 +37,7 @@ export const Home = (p: Props) => {
   const started = Object.keys(s.concepts).length > 0
   const doneToday = !over && status === 'tomorrow'
   const show: DayNo = doneToday ? ((day - 1) as DayNo) : day
+  const bankStats = useMemo(() => (p.bank ? { tally: tally(s, p.bank.facts), missed: missedFacts(p.bank, s).length } : undefined), [p.bank, s])
 
   const headline = over ? 'You drove the whole route' : doneToday ? `Day ${day - 1} is done` : planFor(day).title
   const sub = over ? 'Keep the engine warm until test day'
@@ -64,12 +65,12 @@ export const Home = (p: Props) => {
         </section>
 
         <Seat ins={p.ins} when={testWhen(s, today)} go={p.go} />
-        <Library bank={p.bank} state={s} />
+        <Library bank={p.bank} stats={bankStats} state={s} />
 
         <section className="route-section">
           <h2>Three days to learn, four days of tests</h2>
           <p>After each test you get coached on every question you missed. Everything you learn or answer uncovers a piece of that day's postcard.</p>
-          <ol className="route" ref={(el) => { const c = el?.querySelector<HTMLElement>('.here'); if (el && c && !el.dataset.set) { el.dataset.set = '1'; el.scrollLeft = c.offsetLeft - 24 } }}>
+          <ol className="route" tabIndex={0} aria-label="Seven-day route" ref={(el) => { const c = el?.querySelector<HTMLElement>('.here'); if (el && c && !el.dataset.set) { el.dataset.set = '1'; el.scrollLeft = c.offsetLeft - 24 } }}>
             {DAYS.map((d) => {
               const r = s.days[d.day]
               const p = pieces(s, d.day)
@@ -85,15 +86,15 @@ export const Home = (p: Props) => {
           </ol>
         </section>
 
-        <Dash state={s} bank={p.bank} today={today} run={run} openSettings={p.onSettings} />
+        <Dash state={s} bank={p.bank} stats={bankStats} today={today} run={run} openSettings={p.onSettings} />
         <Why reason={s.reason} onSave={(reason) => { patch({ reason }); track('destination_saved') }} />
-        <Remind first={doneToday || over ? addDays(today, 1) : today} count={over ? 3 : 8 - day} />
+        <Remind first={doneToday || over ? addDays(today, 1) : today} today={today} count={over ? 3 : 8 - day} />
 
         <section className="more">
           <h2>When you want extra practice</h2>
           <div>
             <a href="#/rules"><h3>Rule book</h3><p>All {RULES.length} rules as short bullet points, with a search.</p></a>
-            <a href="#/notebook"><h3>Mistakes notebook</h3><p>{plural(waiting + (p.bank ? missedFacts(p.bank, s).length : 0), 'thing')} to fix, and what you know so far.</p></a>
+            <a href="#/notebook"><h3>Mistakes notebook</h3><p>{plural(waiting + (bankStats?.missed ?? 0), 'thing')} to fix, and what you know so far.</p></a>
             <a href="#/numbers"><h3>Numbers to know</h3><p>32 flip cards for speeds, distances and deadlines.</p></a>
             <a href="#/activity"><h3>Your activity</h3><p>Every answer, page and login on your account.</p></a>
             <a href="#/exam"><h3>Practice exam</h3><p>36 exam-level questions, weighted toward your weak rules.</p></a>
@@ -127,9 +128,11 @@ const Seat = ({ ins: { mind, forecast: f, error }, when, go }: { ins: Props['ins
   )
 }
 
+type BankStats = { tally: ReturnType<typeof tally>; missed: number }
+
 /** The way into the 18 topics and the 20 practice tests. */
-const Library = ({ bank, state: s }: { bank?: Loaded; state: State }) => {
-  const t = bank && tally(s, bank.facts), missed = bank ? missedFacts(bank, s).length : 0, runs = Object.keys(s.runs ?? {}).length
+const Library = ({ bank, stats, state: s }: { bank?: Loaded; stats?: BankStats; state: State }) => {
+  const t = stats?.tally, missed = stats?.missed ?? 0, runs = Object.keys(s.runs ?? {}).length
   return (
     <section className="library">
       <h2>All 20 practice tests, by topic</h2>
@@ -197,7 +200,7 @@ const READY: Record<ReturnType<typeof readiness>, string> = {
 
 const PASSED = 'You passed a test. The more of these you know, the safer it gets.'
 
-const Dash = ({ state: s, bank, today, run, openSettings }: { state: State; bank?: Loaded; today: string; run: number; openSettings: () => void }) => {
+const Dash = ({ state: s, bank, stats, today, run, openSettings }: { state: State; bank?: Loaded; stats?: BankStats; today: string; run: number; openSettings: () => void }) => {
   const known = solidCount(s)
   const left = s.testDate ? daysBetween(today, s.testDate) : undefined
   const quizzes = DAYS.filter((d) => !s.days[d.day]).length
@@ -212,7 +215,7 @@ const Dash = ({ state: s, bank, today, run, openSettings }: { state: State; bank
       <dl>
         <div><dt>Days in a row</dt><dd>{run}</dd></div>
         <div><dt>Best test score</dt><dd>{best === undefined ? 'None yet' : `${Math.round(best * 100)}%`}</dd></div>
-        {bank && <div><dt>Facts from the 20 tests</dt><dd>{tally(s, bank.facts).known} of {bank.facts.length} known</dd></div>}
+        {bank && stats && <div><dt>Facts from the 20 tests</dt><dd>{stats.tally.known} of {bank.facts.length} known</dd></div>}
         <div><dt>Test day</dt><dd>{left === undefined ? <button type="button" className="quiet" onClick={openSettings}>Set the date</button> : left > 0 ? `${plural(left, 'day')} away` : left === 0 ? 'Today. You have got this.' : <>How did it go? <button type="button" className="quiet" onClick={openSettings}>Set a new date</button></>}</dd></div>
         {left !== undefined && left >= 0 && left < quizzes && !s.driveAhead && <div className="warn"><dt>Tight schedule</dt><dd>{plural(quizzes, 'day')} of the plan left. Turn on "Drive ahead" in settings to do more than one a day.</dd></div>}
         {best !== undefined && !pass && <div><dt>Pass mark</dt><dd>80%</dd></div>}
@@ -233,7 +236,7 @@ const Why = ({ reason, onSave }: { reason?: string; onSave: (r?: string) => void
       {edit ? (
         <form onSubmit={(e) => { e.preventDefault(); save() }}>
           <p>Name one place. We will remind you of it when you feel like stopping.</p>
-          <div><input ref={input} defaultValue={reason} maxLength={80} placeholder="Lake Tahoe with my friends" aria-label="Where you will drive first" /><button type="submit" className="go">Save</button></div>
+          <div><input ref={input} name="reason" autoComplete="off" defaultValue={reason} maxLength={80} placeholder="Lake Tahoe with my friends" aria-label="Where you will drive first" /><button type="submit" className="go">Save</button></div>
         </form>
       ) : <Destination onEdit={() => setEditing(true)}>{reason}</Destination>}
     </section>
@@ -243,12 +246,15 @@ const Destination = ({ children, onEdit }: { children: ReactNode; onEdit: () => 
   <div className="destination"><p>{children}</p><button type="button" className="quiet" onClick={onEdit}>Change</button></div>
 )
 
-const Remind = ({ first, count }: { first: string; count: number }) => {
+const Remind = ({ first, today, count }: { first: string; today: string; count: number }) => {
   const [time, setTime] = useState('19:00')
   const [saved, setSaved] = useState(false)
   const track = useTrack()
   const get = () => {
-    const url = URL.createObjectURL(new Blob([reminderFile(first, count, time, location.origin + '/')], { type: 'text/calendar' }))
+    const [h, m] = time.split(':').map(Number)
+    const now = new Date()
+    const start = first === today && now.getHours() * 60 + now.getMinutes() >= h * 60 + m ? addDays(first, 1) : first
+    const url = URL.createObjectURL(new Blob([reminderFile(start, count, time, location.origin + '/')], { type: 'text/calendar' }))
     const a = Object.assign(document.createElement('a'), { href: url, download: 'permit-road-trip.ics' })
     document.body.append(a); a.click(); a.remove()
     setTimeout(() => URL.revokeObjectURL(url), 2000)

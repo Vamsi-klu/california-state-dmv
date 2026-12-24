@@ -36,7 +36,7 @@ export const Feedback = ({ q, ok, given, run = 0, note, fact, children, next, on
   const title = ok ? (run >= 3 ? `${run} in a row.` : RIGHT[q.id.length % RIGHT.length]) : 'Not this time.'
   return (
     <section className={`feedback ${ok ? 'ok' : 'miss'} ${showsAnswer(q) ? 'below' : ''} ${fresh}`} aria-live="polite">
-      <div>
+      <div id="feedback-body">
         {!ok && picture && <div className="again"><VisualView v={picture} /></div>}
         <h2>{title}</h2>
         {/* On a phone this panel covers the answers, so it names the one picked too. Steps show their right order on the card. */}
@@ -48,7 +48,7 @@ export const Feedback = ({ q, ok, given, run = 0, note, fact, children, next, on
         {children}
         <p className="small">{note && <span>{note}</span>} {rule && <HandbookLink page={rule.page} />}{fact?.see && <SeeLink see={fact.see} />}</p>
       </div>
-      <div className="steps">{onBack && <StepBack onClick={onBack} />}<button type="button" className="go" ref={btn} onClick={onNext}>{next}</button></div>
+      <div className="steps">{onBack && <StepBack onClick={onBack} />}<button type="button" className="go" ref={btn} aria-describedby="feedback-body" onClick={onNext}>{next}</button></div>
     </section>
   )
 }

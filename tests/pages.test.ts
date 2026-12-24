@@ -3,10 +3,12 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { BANK } from '../bank/index.ts'
 import { indexBank } from '../src/lib/bank'
-import { freshState } from '../src/lib/engine'
+import { freshState, startDay, startTest } from '../src/lib/engine'
 import type { State } from '../src/lib/engine'
-import { describe as entry } from '../src/screens/Activity'
+import { Activity, ClearLog, describe as entry } from '../src/screens/Activity'
+import { Exam } from '../src/screens/Exam'
 import { Home } from '../src/screens/Home'
+import { Notebook } from '../src/screens/Notebook'
 
 const bank = indexBank(BANK)
 const today = '2026-12-22'
@@ -46,5 +48,68 @@ describe('the home page', () => {
   it('offers a new date once the test day is over', () => {
     expect(row(home({ testDate: '2026-12-20' }), 'Test day')).toMatch(/^How did it go\? <button.*>Set a new date<\/button>$/)
     expect(row(home({ testDate: '2026-12-25' }), 'Test day')).toBe('3 days away')
+  })
+  it('makes the horizontal route list keyboard-focusable', () => {
+    const html = home({})
+    expect(html).toContain('class="route" tabindex="0" aria-label="Seven-day route"')
+    expect(html).not.toMatch(/[\u2013\u2014]/)
+  })
+})
+
+describe('activity log deletion UI', () => {
+  it('renders confirmation, busy state, and alert errors cleanly', () => {
+    const ask = renderToStaticMarkup(createElement(ClearLog, { step: 'ask', error: '', onConfirm: nothing, onCancel: nothing }))
+    expect(ask).toContain('This deletes your activity log for good. Your scores, topics and account stay. You cannot undo it.')
+    expect(ask).toContain('Yes, delete log')
+    expect(ask).toContain('Keep it')
+    expect(ask).not.toMatch(/[\u2013\u2014]/)
+
+    const busy = renderToStaticMarkup(createElement(ClearLog, { step: 'busy', error: '', onConfirm: nothing, onCancel: nothing }))
+    expect(busy).toContain('Deleting')
+    expect(busy).toMatch(/disabled=""/)
+
+    const failed = renderToStaticMarkup(createElement(ClearLog, { step: 'ask', error: 'Offline.', onConfirm: nothing, onCancel: nothing }))
+    expect(failed).toContain('role="alert"')
+    expect(failed).toContain('Offline.')
+  })
+  it('accepts optional onClearLog on Activity', () => {
+    const html = renderToStaticMarkup(createElement(Activity, { before: async () => {}, bank, onClearLog: async () => {}, onHome: nothing }))
+    expect(html).toContain('Your activity')
+  })
+})
+
+describe('the mistakes notebook', () => {
+  const notebook = (s: Partial<State>, extra: Partial<Parameters<typeof Notebook>[0]> = {}) =>
+    renderToStaticMarkup(createElement(Notebook, { state: { ...freshState(), ...s }, today, onFix: nothing, onPractice: nothing, onHome: nothing, ...extra }))
+
+  it('shows an error and Try again button when the 20-test bank failed to load', () => {
+    const html = notebook({}, { bank: undefined, bankError: 'Could not load questions.', onRetry: nothing })
+    expect(html).toContain('To fix from the 20 tests')
+    expect(html).toContain('Could not load questions.')
+    expect(html).toContain('Try again')
+    expect(html).not.toContain('Nothing waiting. Missed rules show up here.')
+  })
+  it('shows a loading state instead of Nothing waiting when 20-test misses exist and bank is still loading', () => {
+    const html = notebook({ bank: { hill: { n: 1, r: 0, ok: false, on: today, q: 'hill.1' } } }, { bank: undefined })
+    expect(html).toContain('Loading your missed questions')
+    expect(html).not.toContain('Nothing waiting. Missed rules show up here.')
+  })
+  it('shows Nothing waiting when there are no missed rules or 20-test misses', () => {
+    expect(notebook({}, { bank: undefined })).toContain('Nothing waiting. Missed rules show up here.')
+  })
+})
+
+describe('the practice exam page', () => {
+  it('offers Keep driving when a 7-day session is open and onContinue is provided', () => {
+    const s = startDay(freshState(), 1, today)
+    const html = renderToStaticMarkup(createElement(Exam, { state: s, onStart: nothing, onResume: nothing, onHome: nothing, onContinue: nothing }))
+    expect(html).toContain('Finish the day you started first.')
+    expect(html).toContain('Keep driving')
+  })
+  it('offers Drop it when a practice exam is open and onDrop is provided', () => {
+    const s = startTest(freshState(), today)
+    const html = renderToStaticMarkup(createElement(Exam, { state: s, onStart: nothing, onResume: nothing, onHome: nothing, onDrop: nothing }))
+    expect(html).toContain('Continue at question 1')
+    expect(html).toContain('Drop it')
   })
 })

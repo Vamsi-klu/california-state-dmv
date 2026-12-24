@@ -6,6 +6,7 @@ import type { Session } from '../lib/engine'
 import { mistakesText } from '../lib/share'
 import { play } from '../lib/sound'
 import { HandbookLink, Petals } from '../ui/bits'
+import { useReadFirst } from '../ui/fresh'
 import { Explain } from '../ui/Points'
 import { Postcard } from '../ui/Postcard'
 
@@ -16,7 +17,8 @@ export const Result = ({ session: ses, waiting, onCoach, onHome }: Props) => {
   const test = ses.kind !== 'study'
   const pass = passed({ right, total })
   const need = Math.ceil(total * 0.8)
-  const [copied, setCopied] = useState(false)
+  const [copyState, setCopyState] = useState<'' | 'ok' | 'fail'>('')
+  const heading = useReadFirst()
   const track = useTrack()
   useEffect(() => { if (!test || pass) play('finish') }, [test, pass])
   const title = test ? (pass ? 'You passed' : 'Not a pass yet') : `Day ${ses.day} done`
@@ -27,13 +29,13 @@ export const Result = ({ session: ses, waiting, onCoach, onHome }: Props) => {
     : missed.length ? `${right} of ${total} right on the checks. The ${missed.length === 1 ? 'one' : missed.length} you missed will open your next session.` : `${right} of ${total} right on the checks. A clean run.`
   const topics = test ? topicScores(ses) : []
   const weak = topics[0]
-  const copy = async () => { try { await navigator.clipboard.writeText(mistakesText(missed.map((id) => QUESTION.get(id)!.concept))); setCopied(true); track('mistakes_copied', { count: missed.length }) } catch { setCopied(false) } }
+  const copy = async () => { try { await navigator.clipboard.writeText(mistakesText(missed.map((id) => QUESTION.get(id)!.concept))); setCopyState('ok'); track('mistakes_copied', { count: missed.length }) } catch { setCopyState('fail') } }
   return (
     <main className="result">
       {(!test || pass) && <Petals />}
       {ses.day && <figure className="won"><Postcard day={ses.day} /><figcaption>{planFor(ses.day).place}</figcaption></figure>}
       <div className="result-text">
-        <h1>{title}</h1>
+        <h1 ref={heading} tabIndex={-1}>{title}</h1>
         <p>{line}</p>
         {ses.day === 7 && pass && <p>That is all seven stops. Book your test while it is fresh.</p>}
         <div className="actions">
@@ -61,7 +63,9 @@ export const Result = ({ session: ses, waiting, onCoach, onHome }: Props) => {
               <p><HandbookLink page={r.page} /></p>
             </li>
           ) })}</ul>
-          <button type="button" className="quiet" onClick={copy}>{copied ? 'Copied' : 'Copy my mistakes'}</button>
+          <button type="button" className="quiet" onClick={copy}>{copyState === 'ok' ? 'Copied' : 'Copy my mistakes'}</button>
+          <span className="sr-only" role="status">{copyState === 'ok' ? 'Mistakes copied to clipboard.' : ''}</span>
+          {copyState === 'fail' && <p className="alert" role="alert">Could not copy automatically. Your browser blocked clipboard access.</p>}
         </section>
       )}
     </main>

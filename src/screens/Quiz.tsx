@@ -6,7 +6,7 @@ import { useTrack } from '../lib/account'
 import { useWatch } from '../lib/signals'
 import type { OnAnswer } from '../lib/signals'
 import { buzz, play } from '../lib/sound'
-import { Back, StepBack, VisualView } from '../ui/bits'
+import { Back, StepBack, VisualView, useNumberKeys } from '../ui/bits'
 import { Feedback } from '../ui/Feedback'
 import { useFresh, useReadFirst } from '../ui/fresh'
 import { HiddenPostcard, Postcard, SideCar } from '../ui/Postcard'
@@ -63,7 +63,7 @@ const StudyRun = ({ session: ses, reason, shown, onStudied, onAnswer, onRest, on
   }
   const look = (n: number) => {
     const step = past[past.length - n]
-    if (n && 'rule' in step) track('rule_opened', { rule: step.rule })
+    if (n && step && 'rule' in step) track('rule_opened', { rule: step.rule })
     setBack(n)
     window.scrollTo(0, 0)
   }
@@ -78,7 +78,7 @@ const StudyRun = ({ session: ses, reason, shown, onStudied, onAnswer, onRest, on
         <div className="strip-top"><Back onClick={onLeave}>Leave</Back><span>{TOPIC_NAME[topic]}</span></div>
         <div className="track" role="progressbar" aria-label="Rules checked" aria-valuemin={0} aria-valuemax={total} aria-valuenow={answered}>
           {ses.items.map((id, i) => <i key={id} className={ses.answers[id] === undefined ? '' : ses.answers[id] ? 'ok' : 'cone'} style={{ left: `${((i + 0.5) / total) * 100}%` }} />)}
-          <div className="mover" style={{ left: `${(answered / total) * 100}%` }}><SideCar /></div>
+          <div className="mover" style={{ transform: `translateX(${(answered / total) * 100}%)` }}><SideCar /></div>
         </div>
       </header>
       {rule
@@ -100,18 +100,21 @@ const restLine = (done: number, total: number) => {
   if (done * 2 >= total) return 'More than halfway. Stopping now would take longer to explain than finishing.'
   return 'Every rule you learn uncovers a piece of the postcard.'
 }
-const Rest = ({ day, done, total, shown, reason, onGo, onLeave }: { day: DayNo; done: number; total: number; shown: Props['shown']; reason?: string; onGo: () => void; onLeave: () => void }) => (
-  <main className="rest">
-    <HiddenPostcard day={day} shown={shown.shown} of={shown.of} />
-    <div className="rest-text">
-      <h1>{done} down, {total - done} to go</h1>
-      <p>{restLine(done, total)}</p>
-      {reason && <p>You are doing this for: <strong>{reason}</strong></p>}
-      <div className={`actions ${useFresh()}`}><button type="button" className="go" autoFocus onClick={onGo}>Keep driving</button><button type="button" className="quiet" onClick={onLeave}>Save and stop here</button></div>
-      <p className="small">{planFor(day).place} is postcard {day} of 7. Your place is saved.</p>
-    </div>
-  </main>
-)
+const Rest = ({ day, done, total, shown, reason, onGo, onLeave }: { day: DayNo; done: number; total: number; shown: Props['shown']; reason?: string; onGo: () => void; onLeave: () => void }) => {
+  const heading = useReadFirst()
+  return (
+    <main className="rest">
+      <HiddenPostcard day={day} shown={shown.shown} of={shown.of} />
+      <div className="rest-text">
+        <h1 ref={heading} tabIndex={-1}>{done} down, {total - done} to go</h1>
+        <p>{restLine(done, total)}</p>
+        {reason && <p>You are doing this for: <strong>{reason}</strong></p>}
+        <div className={`actions ${useFresh()}`}><button type="button" className="go" onClick={onGo}>Keep driving</button><button type="button" className="quiet" onClick={onLeave}>Save and stop here</button></div>
+        <p className="small">{planFor(day).place} is postcard {day} of 7. Your place is saved.</p>
+      </div>
+    </main>
+  )
+}
 
 /* Tests look plain on purpose. No hints, no score until the end. */
 const TestRun = ({ session: ses, onAnswer, onNext, onFinish, onLeave }: Props) => {
@@ -138,6 +141,7 @@ const TestQuestion = ({ id, last, onNext }: { id: string; last: boolean; onNext:
   const heading = useReadFirst()
   const watch = useWatch(form, true)
   const choose = (i: number) => { if (mine !== undefined && mine !== i) watch.change(); setMine(i) }
+  useNumberKeys(list.length, choose)
   return (
     <form ref={form} className={fresh} data-q={q.id} onSubmit={(e) => { e.preventDefault(); if (mine !== undefined) onNext(list[mine].ok, list[mine].text, Math.round(performance.now() - shownAt), watch.take()) }}>
       <h1 id="question-text" ref={heading} tabIndex={-1}>{q.q}</h1>

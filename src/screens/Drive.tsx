@@ -4,15 +4,16 @@ import { EXPERTS } from '../brain/brain'
 import { MOVES } from '../brain/coach'
 import type { Mind } from '../brain/mind'
 import type { Question, Visual } from '../data'
+import { useTrack } from '../lib/account'
 import type { Loaded } from '../lib/bank'
 import type { DayNo, State } from '../lib/engine'
 import { testWhen } from '../lib/instructor'
 import type { Core, Forecast, Instructor, Pick } from '../lib/instructor'
 import type { How } from '../lib/signals'
 import { buzz, play } from '../lib/sound'
-import { Back, StepBack, VisualView } from '../ui/bits'
+import { Back, SeeLink, StepBack, VisualView, useArrows } from '../ui/bits'
 import { Feedback } from '../ui/Feedback'
-import { useFresh } from '../ui/fresh'
+import { useFresh, useReadFirst } from '../ui/fresh'
 import { sentences } from '../lib/points'
 import { Explain, Points } from '../ui/Points'
 import { Postcard, SideCar } from '../ui/Postcard'
@@ -24,6 +25,8 @@ import './drive.css'
 
 /** Questions between two rest stops. */
 const LEG = 10
+/** Whether the next press after this answer opens a rest stop (full leg or fatigue break). */
+export const shouldRest = (legLength: number, tired: boolean): boolean => legLength >= LEG || (tired && legLength >= 5)
 
 /** Why the instructor chose this question, with the numbers it used. */
 export const why = (p: Pick, mind: Mind, bank: Loaded, now = Date.now()): string => {
@@ -66,6 +69,7 @@ export const Drive = ({ ins, bank, error, onRetry, state, onAnswer, onMet, onSta
   const [pick, setPick] = useState<Pick>()
   const [reason, setReason] = useState('')
   const [read, setRead] = useState(false)
+  const [seenQ, setSeenQ] = useState(false)
   const [result, setResult] = useState<boolean>()
   const [given, setGiven] = useState('')
   const [step, setStep] = useState<Step>()
@@ -78,6 +82,8 @@ export const Drive = ({ ins, bank, error, onRetry, state, onAnswer, onMet, onSta
   const [rest, setRest] = useState<Rest>()
   const [asked, setAsked] = useState(0)
   const [inside, setInside] = useState(false)
+  const track = useTrack()
+  const paused = state.signals === 'off'
   /** The chance to pass that the last rest stop of this drive showed. */
   const said = useRef<number>(undefined)
   const begun = useRef(false)
@@ -85,7 +91,7 @@ export const Drive = ({ ins, bank, error, onRetry, state, onAnswer, onMet, onSta
 
   const ask = () => {
     const p = core.next(state)
-    setPick(p ?? undefined); setReason(p && mind && bank ? why(p, mind, bank) : ''); setRead(!p?.taught); setResult(undefined); setStep(undefined); setMeasured(undefined); setAsked((n) => n + 1)
+    setPick(p ?? undefined); setReason(p && mind && bank ? why(p, mind, bank) : ''); setRead(!p?.taught); setSeenQ(!p?.taught); setResult(undefined); setStep(undefined); setMeasured(undefined); setAsked((n) => n + 1)
     window.scrollTo(0, 0)
   }
   useEffect(() => {
@@ -107,11 +113,12 @@ export const Drive = ({ ins, bank, error, onRetry, state, onAnswer, onMet, onSta
     play(ok ? 'right' : 'wrong', run); buzz(ok)
     setHeld(mind.brain.know(pick.d.unit, ins.test))
     setResult(ok); setGiven(given); setRun(ok ? run + 1 : 0); setLeg([...leg, ok]); setScore({ right: score.right + (ok ? 1 : 0), total: score.total + 1 })
-    setStep(onAnswer(pick, ok, given, ms, how)); setMeasured({ ms, how })
+    setStep(onAnswer(pick, ok, given, ms, how)); setMeasured(paused ? undefined : { ms, how })
   }
+  const willRest = shouldRest(leg.length, mind.brain.tired)
   const next = () => {
     core.moveOn()
-    if (leg.length >= LEG || (mind.brain.tired && leg.length >= 5)) {
+    if (willRest) {
       setRest({ right: leg.filter(Boolean).length, total: leg.length, before: said.current, now: core.forecast, n: mind.brain.n, tired: mind.brain.tired, day: ((Math.floor(score.total / LEG) % 7) + 1) as DayNo })
       said.current = core.forecast?.pass
       setPick(undefined); play('rest'); window.scrollTo(0, 0)
@@ -125,23 +132,23 @@ export const Drive = ({ ins, bank, error, onRetry, state, onAnswer, onMet, onSta
         <div className="strip-top"><Back onClick={leave}>Stop</Back><span className="odds" aria-live="polite">{n >= EARLY && forecast ? <><b>{pct(forecast.pass)}</b> to pass {when}</> : <>Getting to know you, {Math.min(n, EARLY)} of {EARLY}</>}</span></div>
         <div className="track" role="progressbar" aria-label="Questions until the next rest stop" aria-valuemin={0} aria-valuemax={LEG} aria-valuenow={place}>
           {leg.map((ok, i) => <i key={i} className={ok ? 'ok' : 'cone'} style={{ left: `${((i + 0.5) / LEG) * 100}%` }} />)}
-          <div className="mover" style={{ left: `${(place / LEG) * 100}%` }}><SideCar /></div>
+          <div className="mover" style={{ transform: `translateX(${(place / LEG) * 100}%)` }}><SideCar /></div>
         </div>
       </header>
-      <p className="why-tab"><b>{MOVE_TEXT[pick.move].name}</b> <span>{pick.taught && read ? 'Now see if it stuck.' : reason}</span></p>
+      <p id="why-tab" className="why-tab"><b>{MOVE_TEXT[pick.move].name}</b> <span>{pick.taught && read ? 'Now see if it stuck.' : reason}</span></p>
       {!read
         ? fact
-          ? <Show key={asked} picture={pictureOf(fact.questions)} title={bank.topics.find((t) => t.id === fact.topic)?.name ?? ''} say={fact.say} note={fact.note} onNext={() => { setRead(true); window.scrollTo(0, 0) }} />
-          : <TeachCard key={asked} id={q.concept} button="Got it, test me" onNext={() => { setRead(true); window.scrollTo(0, 0) }} />
+          ? <Show key={asked} picture={pictureOf(fact.questions)} title={bank.topics.find((t) => t.id === fact.topic)?.name ?? ''} say={fact.say} note={fact.note} see={fact.see} button={seenQ ? 'Back to the question' : 'Got it, test me'} onNext={() => { setRead(true); setSeenQ(true); window.scrollTo(0, 0) }} />
+          : <TeachCard key={asked} id={q.concept} button={seenQ ? 'Back to the question' : 'Got it, test me'} onNext={() => { setRead(true); setSeenQ(true); window.scrollTo(0, 0) }} />
         : <>
-          <QuestionCard key={asked} q={q} result={result} onAnswer={answer} />
-          {result === undefined && pick.taught && <div className="step-row"><StepBack onClick={() => { setRead(false); window.scrollTo(0, 0) }}>Back to the rule</StepBack></div>}
+          <QuestionCard key={asked} q={q} result={result} seed={asked} paused={paused} describedBy="why-tab" onAnswer={answer} />
+          {result === undefined && pick.taught && <div className="step-row"><StepBack onClick={() => { if (!fact) track('rule_opened', { rule: q.concept }); setRead(false); window.scrollTo(0, 0) }}>Back to the rule</StepBack></div>}
           {result !== undefined && (
-            <Feedback q={q} ok={result} given={given} run={run} fact={fact} next={leg.length >= LEG ? 'Rest stop' : 'Next'} onNext={next}>
+            <Feedback q={q} ok={result} given={given} run={run} fact={fact} next={willRest ? 'Rest stop' : 'Next'} onNext={next}>
               {step && <Shift when={when} before={held} now={mind.brain.know(pick.d.unit, ins.test)} ok={result} onGuess={pick.taught ? undefined : () => { const more = core.guessed(); if (more) setStep({ ...more }); return !!more }} />}
             </Feedback>
           )}
-          {result !== undefined && step && measured && <Inside open={inside} onToggle={setInside} step={step} measured={measured} pick={pick} mind={mind} />}
+          {result !== undefined && step && (paused || measured) && <Inside open={inside} onToggle={setInside} step={step} measured={paused ? undefined : measured} paused={paused} pick={pick} mind={mind} />}
         </>}
     </main>
   )
@@ -165,18 +172,30 @@ const Meet = ({ onGo, onBack }: { onGo: () => void; onBack: () => void }) => (
   </main>
 )
 
+const moves = (v?: Visual) => v?.t === 'scene' && ['cross', 'round', 'hill'].includes(v.scene.k)
+
 /** One thing the 20 tests ask about, before the question on it. The first sentence says what it is, and the rest are bullet points. */
-const Show = ({ picture, title, say, note, onNext }: { picture?: Visual; title: string; say: string; note?: string; onNext: () => void }) => {
+const Show = ({ picture, title, say, note, see, button = 'Got it, test me', onNext }: { picture?: Visual; title: string; say: string; note?: string; see?: [string, string]; button?: string; onNext: () => void }) => {
   const [first, ...rest] = sentences(say)
+  const [again, setAgain] = useState(0)
+  const heading = useReadFirst()
+  const fresh = useFresh()
+  useArrows(undefined, onNext)
   return (
     <section className="teach">
-      {picture && <div className="visual"><VisualView v={picture} demo /></div>}
+      {picture && (
+        <div className="visual">
+          <VisualView v={picture} demo playKey={again} />
+          {moves(picture) && <button type="button" className="quiet" onClick={() => setAgain((n) => n + 1)}>Play it again</button>}
+        </div>
+      )}
       <div className="teach-text">
         <p className="small">{title}</p>
-        <h1 id="rule-text">{first}</h1>
+        <h1 id="rule-text" ref={heading} tabIndex={-1}>{first}</h1>
         {rest.length > 0 && <div id="rule-more"><Points of={rest} /></div>}
         {note && <Explain text={note} />}
-        <button type="button" className={`go ${useFresh()}`} autoFocus aria-describedby={rest.length ? 'rule-text rule-more' : 'rule-text'} onClick={onNext}>Got it, test me</button>
+        <div className={`actions ${fresh}`}><button type="button" className="go" onClick={onNext}>{button}</button></div>
+        {see && <p><SeeLink see={see} /></p>}
       </div>
     </section>
   )
@@ -201,9 +220,9 @@ export const Shift = ({ when, before, now, ok, onGuess }: ShiftProps) => {
   )
 }
 
-interface Measured { ms: number; how: How }
+export interface Measured { ms: number; how: How }
 /** What was noticed and what the models made of it, for anyone who wants to look. */
-const Inside = ({ open, onToggle, step, measured: { ms, how }, pick, mind }: { open: boolean; onToggle: (v: boolean) => void; step: Step; measured: Measured; pick: Pick; mind: Mind }) => {
+export const Inside = ({ open, onToggle, step, measured, paused, pick, mind }: { open: boolean; onToggle: (v: boolean) => void; step: Step; measured?: Measured; paused?: boolean; pick: Pick; mind: Mind }) => {
   const { values, offers, trial } = pick.d
   const can = MOVES.map((m, i) => ({ m, i })).filter(({ i }) => offers[i])
   const low = Math.min(...can.map(({ i }) => values[i])), high = Math.max(...can.map(({ i }) => values[i]))
@@ -213,15 +232,22 @@ const Inside = ({ open, onToggle, step, measured: { ms, how }, pick, mind }: { o
     <details className="inside" open={open} onToggle={(e) => onToggle(e.currentTarget.open)}>
       <summary>What your instructor noticed</summary>
       <div>
-        <section>
-          <h2>This answer</h2>
-          <dl>
-            <div><dt>Time to answer</dt><dd>{time(ms)}{speed}</dd></div>
-            <div><dt>First move after</dt><dd>{time(how.first)}</dd></div>
-            <div><dt>Changes of mind</dt><dd>{how.switches}</dd></div>
-            {how.away > 0 && <div><dt>Away from the app</dt><dd>{time(how.away)}</dd></div>}
-          </dl>
-        </section>
+        {!paused && measured ? (
+          <section>
+            <h2>This answer</h2>
+            <dl>
+              <div><dt>Time to answer</dt><dd>{time(measured.ms)}{speed}</dd></div>
+              <div><dt>First move after</dt><dd>{time(measured.how.first)}</dd></div>
+              <div><dt>Changes of mind</dt><dd>{measured.how.switches}</dd></div>
+              {measured.how.away > 0 && <div><dt>Away from the app</dt><dd>{time(measured.how.away)}</dd></div>}
+            </dl>
+          </section>
+        ) : paused && (
+          <section>
+            <h2>This answer</h2>
+            <p>Measuring is paused, so timing and changes of mind were not recorded.</p>
+          </section>
+        )}
         <section>
           <h2>What the models expected</h2>
           <p>{pick.taught ? 'You had just read it, so a right answer was likely. Without that, this was the chance.' : 'The chance of a right answer, before you gave it.'}</p>
@@ -253,16 +279,17 @@ export const Outlook = ({ now, before = now.pass, n, when }: { now: Forecast; be
 interface Rest { right: number; total: number; before?: number; now?: Forecast; n: number; tired: boolean; day: DayNo }
 const RestStop = ({ rest: r, state, onGo, onLeave, onDashboard }: { rest: Rest; state: State; onGo: () => void; onLeave: () => void; onDashboard: () => void }) => {
   const fresh = useFresh()
+  const heading = useReadFirst()
   return (
     <main className="rest">
       <Postcard day={r.day} />
       <div className="rest-text">
-        <h1>{r.tired ? 'Time for a real break' : `${r.right} of ${r.total} right`}</h1>
+        <h1 ref={heading} tabIndex={-1}>{r.tired ? 'Time for a real break' : `${r.right} of ${r.total} right`}</h1>
         {r.tired && <p>Your answers are getting slower or less sure than your own normal. Ten minutes away will do more than ten more questions.</p>}
         {r.now && <Outlook now={r.now} before={r.before} n={r.n} when={testWhen(state)} />}
         {state.reason && <p>You are doing this for: <strong>{state.reason}</strong></p>}
         <div className={`actions ${fresh}`}>
-          <button type="button" className="go" autoFocus onClick={r.tired ? onLeave : onGo}>{r.tired ? 'Take a break' : 'Keep driving'}</button>
+          <button type="button" className="go" onClick={r.tired ? onLeave : onGo}>{r.tired ? 'Take a break' : 'Keep driving'}</button>
           <button type="button" className="quiet" onClick={r.tired ? onGo : onLeave}>{r.tired ? 'Keep driving anyway' : 'Stop here'}</button>
           <button type="button" className="quiet" onClick={onDashboard}>See your progress</button>
         </div>

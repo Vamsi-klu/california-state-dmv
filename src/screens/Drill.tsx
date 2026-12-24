@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { Question } from '../data'
 import { remembered, useTrack } from '../lib/account'
@@ -47,17 +47,18 @@ const kept = (bank: Loaded): Done | undefined => {
 }
 
 export const Drill = ({ bank, error, onRetry, state, onAnswer, onFinish, onStart, onLeave, onTopics }: DrillProps) => {
-  const [done, setDone] = useState<Done>()
   const drill = state.drill
-  const old = bank && !done && !drill ? kept(bank) : undefined
-  if (old) setDone(old)
+  const [done, setDone] = useState<Done | undefined>(() => (bank && !drill ? kept(bank) : undefined))
+  const restored = useMemo(() => (bank && !done && !drill ? kept(bank) : undefined), [bank, done, drill])
+  useEffect(() => { if (restored) setDone(restored) }, [restored])
+  const activeDone = done ?? restored
   /* Nothing to show: the topics page tidies up a drill that no longer fits. */
-  const open = done?.drill ?? drill
+  const open = activeDone?.drill ?? drill
   const lost = !!bank && (!open || !playable(bank, open))
   useEffect(() => { if (lost) onTopics() }, [lost]) // eslint-disable-line
   if (lost) return null
   if (!bank) return <NoBank error={error} onRetry={onRetry} onBack={onLeave} back="Topics" />
-  if (done) return <Score bank={bank} state={state} done={done} onTopics={onTopics} onStart={(d) => { setDone(undefined); onStart(d); window.scrollTo(0, 0) }} />
+  if (activeDone) return <Score bank={bank} state={state} done={activeDone} onTopics={onTopics} onStart={(d) => { setDone(undefined); onStart(d); window.scrollTo(0, 0) }} />
   const finish = () => { const s = drillScore(bank, drill!); setDone({ drill: drill!, at: Date.now(), version: bank.version, who: remembered()?.id, ...s }); onFinish({ right: s.right, total: s.total }); window.scrollTo(0, 0) }
   return <Run key={`${drill!.key}:${drill!.items[0]}`} bank={bank} drill={drill!} onAnswer={onAnswer} onLeave={onLeave} onEnd={finish} />
 }
@@ -77,7 +78,7 @@ const Road = ({ bank, drill, run = 0, parked, children }: { bank: Loaded; drill:
       <div className="strip-top">{children}</div>
       <div className={`track ${items.length > 20 ? 'dense' : ''}`} {...(parked ? { 'aria-hidden': true } : { role: 'progressbar', 'aria-label': 'Questions answered', 'aria-valuemin': 0, 'aria-valuemax': items.length, 'aria-valuenow': marks.length })}>
         {items.length <= 60 && marks.map((ok, i) => <i key={i} className={ok ? 'ok' : 'cone'} style={{ left: `calc((100% - var(--spot, 0px)) * ${(i + 0.5) / items.length})` }} />)}
-        <div className="mover" style={parked ? undefined : { left: `${here}%` }}><SideCar /></div>
+        <div className="mover" style={parked ? undefined : { transform: `translateX(${here}%)` }}><SideCar /></div>
         {run > 1 && <b key={run} className="combo" style={{ left: `clamp(56px, ${here}%, calc(100% - 62px))` }}>{run} in a row</b>}
       </div>
     </header>
@@ -102,8 +103,8 @@ const Run = ({ bank, drill, onAnswer, onLeave, onEnd }: { bank: Loaded; drill: D
   return (
     <main className="quiz drill">
       <Road bank={bank} drill={drill} run={run}><Back onClick={onLeave}>Leave</Back><span>{drill.name}, {at + 1} of {items.length}</span></Road>
-      {again && result === undefined && <p className="second-try">Second try. You missed this one a moment ago.</p>}
-      <QuestionCard key={`${at}-${q.id}`} q={q} result={result} onAnswer={(ok, given, ms, how) => { play(ok ? 'right' : 'wrong', run); buzz(ok); onAnswer(q, ok, given, ms, how) }} />
+      {again && result === undefined && <p id="second-try" className="second-try">Second try. You missed this one a moment ago.</p>}
+      <QuestionCard key={`${at}-${q.id}`} q={q} result={result} describedBy={again && result === undefined ? 'second-try' : undefined} onAnswer={(ok, given, ms, how) => { play(ok ? 'right' : 'wrong', run); buzz(ok); onAnswer(q, ok, given, ms, how) }} />
       {result !== undefined && (
         <Feedback q={q} fact={fact} ok={result} given={drill.given[at]} run={run} next={at + 1 === items.length ? 'See your score' : 'Next'} onNext={() => to(at + 1)} onBack={before}
           note={result ? (again ? 'Fixed.' : undefined) : back ? 'This one comes back in a few questions.' : 'This one goes on your list to fix.'} />
@@ -116,7 +117,7 @@ const Run = ({ bank, drill, onAnswer, onLeave, onEnd }: { bank: Loaded; drill: D
 const Score = ({ bank, state, done, onStart, onTopics }: { bank: Loaded; state: State; done: Done; onStart: (d: DrillState) => void; onTopics: () => void }) => {
   const { drill, right, total, missed, at, version, who, again } = done
   const track = useTrack()
-  const [copied, setCopied] = useState(false)
+  const [copyState, setCopyState] = useState<'' | 'ok' | 'fail'>('')
   const tapSafe = useFresh()
   const heading = useReadFirst()
   /* A reload leaves it there. Going on to anything else clears it. */
@@ -134,7 +135,7 @@ const Score = ({ bank, state, done, onStart, onTopics }: { bank: Loaded; state: 
   const title = n ? (pass ? `You passed test ${n}` : `Test ${n} is not a pass yet`) : right === total ? 'Clean run' : `${right} of ${total} on the first try`
   const line = n ? `${right} of ${total}. You need ${EXAM_PASS} to pass.${pass ? '' : ' Go over what you missed, then try again.'}`
     : right === total ? `${right} of ${total} right on the first try.` : still.length ? `${still.length === 1 ? 'One still needs' : `${still.length} still need`} work.` : `You fixed the ${missed.length === 1 ? 'one' : missed.length} you missed on the second try.`
-  const copy = async () => { try { await navigator.clipboard.writeText(missedText(missed, answerText)); setCopied(true); track('mistakes_copied', { count: missed.length }) } catch { setCopied(false) } }
+  const copy = async () => { try { await navigator.clipboard.writeText(missedText(missed, answerText)); setCopyState('ok'); track('mistakes_copied', { count: missed.length }) } catch { setCopyState('fail') } }
   return (
     <main className="drill-score">
       {pass && !again && <Petals />}
@@ -168,7 +169,9 @@ const Score = ({ bank, state, done, onStart, onTopics }: { bank: Loaded; state: 
                 </li>
               )
             })}</ul>
-            <button type="button" className="quiet" onClick={copy}>{copied ? 'Copied' : 'Copy my mistakes'}</button>
+            <button type="button" className="quiet" onClick={copy}>{copyState === 'ok' ? 'Copied' : 'Copy my mistakes'}</button>
+            <span className="sr-only" role="status">{copyState === 'ok' ? 'Mistakes copied to clipboard.' : ''}</span>
+            {copyState === 'fail' && <p className="alert" role="alert">Could not copy automatically. Your browser blocked clipboard access.</p>}
           </section>
         )}
       </div>
