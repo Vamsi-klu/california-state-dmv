@@ -1,8 +1,8 @@
 import { createHash, createHmac, randomBytes, scrypt, timingSafeEqual } from 'node:crypto'
 
-/* ---------- Passwords: scrypt, 64 MB per hash, unique salt ---------- */
+/* ---------- Passwords: scrypt, 16 MB per hash, unique salt ---------- */
 
-const N = 2 ** 16
+const N = 2 ** 14
 const R = 8
 const P = 1
 const KEYLEN = 32
@@ -18,14 +18,21 @@ export const hashPassword = async (password: string): Promise<string> => {
 
 export const checkPassword = async (password: string, stored: string): Promise<boolean> => {
   const [kind, n, r, p, salt, key] = stored.split('$')
-  if (kind !== 'scrypt' || !salt || !key) return false
+  const numN = Number(n), numR = Number(r), numP = Number(p)
+  if (kind !== 'scrypt' || !salt || !key || !Number.isInteger(numN) || !Number.isInteger(numR) || !Number.isInteger(numP) || numN < 2 || numR < 1 || numP < 1) return false
   const want = Buffer.from(key, 'base64url')
-  const got = await derive(password, Buffer.from(salt, 'base64url'), Number(n), Number(r), Number(p), want.length)
+  const got = await derive(password, Buffer.from(salt, 'base64url'), numN, numR, numP, want.length)
   return timingSafeEqual(got, want)
 }
 
+/** True when a stored password hash uses older parameters and should be upgraded transparently on login. */
+export const needsRehash = (stored: string): boolean => {
+  const [kind, n, r, p] = stored.split('$')
+  return kind !== 'scrypt' || Number(n) !== N || Number(r) !== R || Number(p) !== P
+}
+
 /** Used when the username does not exist, so a wrong name takes as long as a wrong password. Precomputed so cold starts do not hash twice. */
-const DECOY = 'scrypt$65536$8$1$05gDLuT66FAF0BeqmdJMng$aiLn-ZZjlK2lkY1i5o3AqUhaRENOnfOzxm697qNdqVY'
+const DECOY = 'scrypt$16384$8$1$IQXEc_oRX2L2fRk-CCevSw$0J_NQmAQl8k0gPDRKxnxSkd2ZyeSyUyCtXA9qx5UCQQ'
 export const wasteTime = async (password: string): Promise<false> => {
   await checkPassword(password, DECOY)
   return false

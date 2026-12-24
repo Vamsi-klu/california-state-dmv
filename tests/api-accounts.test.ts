@@ -1,6 +1,8 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { BANK } from '../bank'
 import { handle } from '../server/app'
-import { checkPassword, hashPassword, passwordProblem, usernameProblem } from '../server/security'
+import { setDb } from '../server/db'
+import { checkPassword, hashPassword, needsRehash, passwordProblem, usernameProblem } from '../server/security'
 import { Browser, HOST, PASS, db, ev, join, name } from './api-helpers'
 
 describe('passwords', () => {
@@ -8,12 +10,15 @@ describe('passwords', () => {
     const [a, b] = await Promise.all([hashPassword(PASS), hashPassword(PASS)])
     expect(a).not.toBe(b)
     expect(a).not.toContain('orange')
-    expect(a).toMatch(/^scrypt\$65536\$8\$1\$/)
+    expect(a).toMatch(/^scrypt\$16384\$8\$1\$/)
+    expect(needsRehash(a)).toBe(false)
     expect(await checkPassword(PASS, a)).toBe(true)
     expect(await checkPassword(PASS + ' ', a)).toBe(false)
   })
-  it('still verifies existing scrypt p=2 password hashes from live accounts', async () => {
+  it('still verifies existing scrypt p=2 password hashes from live accounts and flags them for rehash', async () => {
     const legacy = 'scrypt$65536$8$2$bGVnYWN5U2FsdFNpeHRuIQ$5zVJm_XDndMREss8-hZjopXopHtnzEZOzdlX2--ToPg'
+    expect(needsRehash(legacy)).toBe(true)
+    expect(needsRehash('scrypt$65536$8$1$05gDLuT66FAF0BeqmdJMng$aiLn-ZZjlK2lkY1i5o3AqUhaRENOnfOzxm697qNdqVY')).toBe(true)
     expect(await checkPassword(PASS, legacy)).toBe(true)
     expect(await checkPassword('wrong password here', legacy)).toBe(false)
   })
@@ -130,5 +135,56 @@ describe('accounts', () => {
     expect((await b.post('delete', { password: PASS })).status).toBe(200)
     for (const t of ['events', 'sessions']) expect((await db.query(`select 1 from ${t} where user_id = $1`, [id])).rows).toEqual([])
     expect((await new Browser().post('login', { username, password: PASS })).status).toBe(401)
+  })
+  it('transparently upgrades legacy scrypt p=2 hashes in the background on login', async () => {
+    const legacy = 'scrypt$65536$8$2$bGVnYWN5U2FsdFNpeHRuIQ$5zVJm_XDndMREss8-hZjopXopHtnzEZOzdlX2--ToPg'
+    const { username, id } = await join()
+    await db.query('update users set password_hash = $2 where id = $1', [id, legacy])
+    const b = new Browser()
+    const r = await b.post('login', { username, password: PASS })
+    expect(r.status).toBe(200)
+    expect(r.json.bankVersion).toBe(BANK.version)
+    await vi.waitFor(async () => {
+      const { rows } = await db.query<{ password_hash: string }>('select password_hash from users where id = $1', [id])
+      expect(rows[0].password_hash).toMatch(/^scrypt\$16384\$8\$1\$/)
+    }, { timeout: 5_000 })
+    expect((await new Browser().post('login', { username, password: PASS })).status).toBe(200)
+  })
+  it('returns bankVersion on signup and login, and completes login in 3 SQL round-trips', async () => {
+    const u = name()
+    const signupRes = await new Browser().post('signup', { username: u, password: PASS })
+    expect(signupRes.status).toBe(201)
+    expect(signupRes.json.bankVersion).toBe(BANK.version)
+    let queries = 0
+    setDb({
+      query: <T,>(sql: string, params?: unknown[]) => {
+        if (!sql.includes('delete from attempts where at <')) queries++
+        return db.query<T>(sql, params)
+      },
+    })
+    try {
+      const loginRes = await new Browser().post('login', { username: u, password: PASS })
+      expect(loginRes.status).toBe(200)
+      expect(loginRes.json.bankVersion).toBe(BANK.version)
+      expect(queries).toBe(3)
+    } finally { setDb(db) }
+  })
+  it('warms the database non-blockingly when GET /api/me has no session cookie', async () => {
+    let warmed = 0
+    setDb({
+      query: async <T,>(sql: string, params?: unknown[]) => {
+        if (sql === 'select 1') {
+          warmed++
+          throw new Error('cold wakeup failed')
+        }
+        return db.query<T>(sql, params)
+      },
+    })
+    try {
+      const r = await new Browser().get('me')
+      expect(r.status).toBe(401)
+      expect(r.json).toMatchObject({ code: 'signed_out' })
+      expect(warmed).toBe(1)
+    } finally { setDb(db) }
   })
 })

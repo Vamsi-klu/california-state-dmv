@@ -100,4 +100,32 @@ describe('asking for the bank', () => {
       await seedBank(db, BANK)
     }
   })
+  it('supports version alias, ETag 304, and uses a single SQL query on warm bank hit', async () => {
+    const { b } = await join()
+    const first = await b.get('bank')
+    const etag = first.headers.get('etag')
+    expect(etag).toBeTruthy()
+    expect((await b.get(`bank?version=${BANK.version}`)).json).toEqual({ version: BANK.version, same: true })
+    const notMod = await b.send('GET', 'bank', undefined, { 'if-none-match': etag! })
+    expect(notMod.status).toBe(304)
+    expect(notMod.text).toBe('')
+    let queries = 0
+    setDb({
+      query: <T,>(sql: string, params?: unknown[]) => {
+        queries++
+        return db.query<T>(sql, params)
+      },
+    })
+    try {
+      /* First call on a new db instance warms bankCache (auth+meta + build = 2); subsequent calls use 1 query. */
+      expect((await b.get('bank')).status).toBe(200)
+      expect(queries).toBe(2)
+      queries = 0
+      expect((await b.get('bank')).status).toBe(200)
+      expect(queries).toBe(1)
+      queries = 0
+      expect((await b.send('GET', 'bank', undefined, { 'if-none-match': etag! })).status).toBe(304)
+      expect(queries).toBe(1)
+    } finally { setDb(db) }
+  })
 })

@@ -2,7 +2,7 @@ import { waitUntil } from '@vercel/functions'
 import { getDb, together } from './db.js'
 import type { Db } from './db.js'
 import { cleanEvent } from './events.js'
-import { checkPassword, hashPassword, newRecoveryCode, newToken, passwordProblem, recoveryKey, sameText, scramble, sha256, usernameProblem, wasteTime } from './security.js'
+import { checkPassword, hashPassword, needsRehash, newRecoveryCode, newToken, passwordProblem, recoveryKey, sameText, scramble, sha256, usernameProblem, wasteTime } from './security.js'
 import { COLUMNS, SAVE_SIGNALS, cleanSeen, cleanSignals, toSignal } from './signals.js'
 
 const COOKIE = '__Host-trip'
@@ -27,6 +27,11 @@ interface SlimUser { id: string; username: string; state_rev: number }
 interface FullUser extends SlimUser { state: unknown }
 interface AuthUser extends SlimUser { password_hash: string }
 interface LearnUser extends SlimUser { has_model: boolean; since: Date | string | null }
+interface BankUser extends SlimUser { bank_version: string | null; bank_updated_at: string | null }
+interface ModelUser extends SlimUser {
+  m_epoch: number | null; m_version: string | null; m_answers: number | null
+  m_seen: unknown; m_data: unknown; m_since: Date | string | null; m_updated_at: Date | string | null
+}
 interface User extends FullUser { password_hash: string; recovery_hash: string }
 interface StopExtra { clear?: true; retryAfter?: number }
 class Stop extends Error { constructor(readonly status: number, readonly code: string, message: string, readonly extra: StopExtra = {}) { super(message) } }
@@ -82,6 +87,11 @@ const background = (task: Promise<unknown>) => {
   try { waitUntil(safe) } catch { /* local/test runtime */ }
 }
 
+/** Wakes Neon and warms the pg pool without blocking the caller. */
+const warmDb = () => {
+  try { background(getDb().query('select 1')) } catch { /* no db configured */ }
+}
+
 /** Counts this try first, then checks, so many tries at once cannot slip through. */
 const limit = async (key: string, max: number, minutes: number) => {
   const db = getDb()
@@ -113,8 +123,6 @@ const limitMany = async (buckets: [key: string, max: number, minutes: number][])
   const hit = rows.find((r) => r.n > r.max)
   if (hit) throw new Stop(429, 'slow_down', `Too many tries. Wait ${hit.mins >= 60 ? 'an hour' : `${hit.mins} minutes`} and try again.`, { retryAfter: hit.mins * 60 })
 }
-const forgive = (key: string) => getDb().query('delete from attempts where key = $1', [key])
-
 const log = (userId: string, type: string, data: object = {}, db: Db = getDb()) =>
   db.query('insert into events (user_id, at, type, data) values ($1, now(), $2, $3::jsonb)', [userId, type, JSON.stringify(data)])
 
@@ -137,12 +145,21 @@ async function requireUser(req: Request): Promise<{ user: SlimUser; tokenHash: s
 async function requireUser(req: Request, need: 'state'): Promise<{ user: FullUser; tokenHash: string; headers: Record<string, string> }>
 async function requireUser(req: Request, need: 'auth'): Promise<{ user: AuthUser; tokenHash: string; headers: Record<string, string> }>
 async function requireUser(req: Request, need: 'learn'): Promise<{ user: LearnUser; tokenHash: string; headers: Record<string, string> }>
-async function requireUser(req: Request, need?: 'state' | 'auth' | 'learn'): Promise<{ user: SlimUser; tokenHash: string; headers: Record<string, string> }> {
+async function requireUser(req: Request, need: 'bank'): Promise<{ user: BankUser; tokenHash: string; headers: Record<string, string> }>
+async function requireUser(req: Request, need: 'model'): Promise<{ user: ModelUser; tokenHash: string; headers: Record<string, string> }>
+async function requireUser(req: Request, need?: 'state' | 'auth' | 'learn' | 'bank' | 'model'): Promise<{ user: SlimUser; tokenHash: string; headers: Record<string, string> }> {
   const token = readCookie(req)
   if (!token) throw new Stop(401, 'signed_out', 'Log in to continue.')
   const tokenHash = sha256(token)
-  const extra = need === 'state' ? ', u.state' : need === 'auth' ? ', u.password_hash' : need === 'learn' ? ', lm.user_id is not null as has_model, lm.since' : ''
-  const join = need === 'learn' ? ' left join learner_models lm on lm.user_id = u.id' : ''
+  const extra = need === 'state' ? ', u.state'
+    : need === 'auth' ? ', u.password_hash'
+    : need === 'learn' ? ', lm.user_id is not null as has_model, lm.since'
+    : need === 'bank' ? `, bm.version as bank_version, ${exact('bm.updated_at')} as bank_updated_at`
+    : need === 'model' ? ', lm.epoch as m_epoch, lm.version as m_version, lm.answers as m_answers, lm.seen as m_seen, lm.data as m_data, lm.since as m_since, lm.updated_at as m_updated_at'
+    : ''
+  const join = need === 'learn' || need === 'model' ? ' left join learner_models lm on lm.user_id = u.id'
+    : need === 'bank' ? ' left join bank_meta bm on true'
+    : ''
   const { rows } = await getDb().query<SlimUser & { stale: boolean }>(
     `select u.id, u.username, u.state_rev${extra}, s.last_seen < now() - interval '1 day' as stale from sessions s join users u on u.id = s.user_id${join} where s.token_hash = $1 and s.expires_at > now()`, [tokenHash])
   const user = rows[0]
@@ -180,12 +197,20 @@ const signup: Action = async (req) => {
       [username, key, passwordHash, rKey, state])
     const user = rows[0]
     if (!user) return null
-    const token = await openSession(user.id, db)
-    await log(user.id, 'signed_up', {}, db)
-    return { user, token }
+    const token = newToken()
+    const { rows: [meta] } = await db.query<{ bank_version: string | null }>(
+      `with s as (
+         insert into sessions (token_hash, user_id, expires_at) values ($1, $2, now() + make_interval(days => $3))
+       ),
+       e as (
+         insert into events (user_id, at, type, data) values ($2, now(), 'signed_up', '{}'::jsonb)
+       )
+       select (select version from bank_meta limit 1) as bank_version`,
+      [sha256(token), user.id, SESSION_DAYS])
+    return { user, token, bankVersion: meta?.bank_version ?? null }
   })
   if (!created) throw new Stop(409, 'taken', 'That username is taken. Try another one.')
-  return reply(201, { ...view(created.user), recoveryCode: code }, { 'set-cookie': cookie(created.token, SESSION_DAYS) })
+  return reply(201, { ...view(created.user), recoveryCode: code, ...(created.bankVersion ? { bankVersion: created.bankVersion } : {}) }, { 'set-cookie': cookie(created.token, SESSION_DAYS) })
 }
 
 const login: Action = async (req) => {
@@ -196,15 +221,62 @@ const login: Action = async (req) => {
   const ip = scramble(address(req))
   const uKey = scramble(username.toLowerCase())
   const pair = `login:${uKey}:${ip}`
-  await limitMany([[pair, 10, 15], [`login-ip:${ip}`, 50, 15], [`login-user:${uKey}`, 100, 60]])
-  const user = await findUser(username)
+  const buckets: [string, number, number][] = [[pair, 10, 15], [`login-ip:${ip}`, 50, 15], [`login-user:${uKey}`, 100, 60]]
+  const db = getDb()
+  const keys = buckets.map(([k]) => k)
+  /* Committed insert before counting so concurrent guesses always see each other's attempts. */
+  await db.query(
+    `insert into attempts (key)
+     select k from unnest($1::text[]) as k
+     where k = $2 or (select count(*) from attempts where key = $2 and at > now() - make_interval(mins => $3)) < $4`,
+    [keys, pair, 15, 10])
+  const { rows: [checked] } = await db.query<{
+    blocked_mins: number | null; id: string | null; username: string | null
+    password_hash: string | null; state: unknown; state_rev: number | null
+  }>(
+    `with lim as (
+       select (select count(*)::int from attempts where key = c.k and at > now() - make_interval(mins => c.mins)) as n,
+              c.lim as max, c.mins, c.ord
+       from unnest($1::text[], $2::int[], $3::int[]) with ordinality as c(k, lim, mins, ord)
+     ),
+     hit as (
+       select mins from lim where n > max order by ord limit 1
+     ),
+     u as (
+       select id, username, password_hash, state, state_rev
+       from users
+       where username_key = $4 and not exists (select 1 from hit)
+     )
+     select (select mins from hit) as blocked_mins, u.id, u.username, u.password_hash, u.state, u.state_rev
+     from (select 1) _ left join u on true`,
+    [keys, buckets.map(([, max]) => max), buckets.map(([, , mins]) => mins), username.toLowerCase()])
+  if (checked.blocked_mins !== null) {
+    const mins = checked.blocked_mins
+    throw new Stop(429, 'slow_down', `Too many tries. Wait ${mins >= 60 ? 'an hour' : `${mins} minutes`} and try again.`, { retryAfter: mins * 60 })
+  }
+  const user = checked.id ? { id: checked.id, username: checked.username!, password_hash: checked.password_hash!, state: checked.state, state_rev: checked.state_rev! } : undefined
   const ok = user ? await checkPassword(password, user.password_hash) : await wasteTime(password)
   if (!user || !ok) {
     if (user) await log(user.id, 'login_failed')
     throw new Stop(401, 'wrong', 'That username and password do not match.')
   }
-  const [, , token] = await Promise.all([forgive(pair), log(user.id, 'logged_in'), openSession(user.id)])
-  return reply(200, view(user), { 'set-cookie': cookie(token, SESSION_DAYS) })
+  const token = newToken()
+  const { rows: [meta] } = await db.query<{ bank_version: string | null }>(
+    `with s as (
+       insert into sessions (token_hash, user_id, expires_at) values ($1, $2, now() + make_interval(days => $3))
+     ),
+     e as (
+       insert into events (user_id, at, type, data) values ($2, now(), 'logged_in', '{}'::jsonb)
+     ),
+     d as (
+       delete from attempts where key = $4
+     )
+     select (select version from bank_meta limit 1) as bank_version`,
+    [sha256(token), user.id, SESSION_DAYS, pair])
+  if (needsRehash(user.password_hash)) {
+    background(hashPassword(password).then((fresh) => db.query('update users set password_hash = $2 where id = $1 and password_hash = $3', [user.id, fresh, user.password_hash])))
+  }
+  return reply(200, { ...view(user), ...(meta?.bank_version ? { bankVersion: meta.bank_version } : {}) }, { 'set-cookie': cookie(token, SESSION_DAYS) })
 }
 
 const recover: Action = async (req) => {
@@ -232,6 +304,10 @@ const recover: Action = async (req) => {
 }
 
 const me: Action = async (req) => {
+  if (!readCookie(req)) {
+    warmDb()
+    throw new Stop(401, 'signed_out', 'Log in to continue.')
+  }
   const { user, headers } = await requireUser(req, 'state')
   return reply(200, view(user), headers)
 }
@@ -326,19 +402,17 @@ let bankCache: { db: Db; key: string; json: string } | undefined
 
 /** The question bank. A browser that already has this version is told so instead of getting it again. */
 const bank: Action = async (req) => {
-  if (!readCookie(req)) throw new Stop(401, 'signed_out', 'Log in to continue.')
+  const { user, headers } = await requireUser(req, 'bank')
+  if (!user.bank_version || !user.bank_updated_at) throw new Stop(503, 'empty', 'The questions are not ready yet. Try again in a minute.')
+  const q = new URL(req.url).searchParams
+  const have = q.get('have') ?? q.get('version')
+  const key = `${user.bank_version}:${user.bank_updated_at}`
+  const etag = `"${key}"`
+  if (have === user.bank_version) return reply(200, { version: user.bank_version, same: true }, { etag, ...headers })
+  if (req.headers.get('if-none-match')?.split(',').some((t) => t.trim().replace(/^W\//, '') === etag)) {
+    return new Response(null, { status: 304, headers: { etag, 'cache-control': 'no-store', ...headers } })
+  }
   const db = getDb()
-  const [authRes, metaRes] = await Promise.allSettled([
-    requireUser(req),
-    db.query<{ version: string; updated_at: string }>(`select version, ${exact('updated_at')} as updated_at from bank_meta`),
-  ])
-  if (authRes.status === 'rejected') throw authRes.reason
-  if (metaRes.status === 'rejected') throw metaRes.reason
-  const { headers } = authRes.value
-  const meta = metaRes.value.rows[0]
-  if (!meta) throw new Stop(503, 'empty', 'The questions are not ready yet. Try again in a minute.')
-  if (new URL(req.url).searchParams.get('have') === meta.version) return reply(200, { version: meta.version, same: true }, headers)
-  const key = `${meta.version}:${meta.updated_at}`
   if (bankCache?.db !== db || bankCache.key !== key) {
     const { rows: [all] } = await db.query<{ bank: unknown }>(
       `with qs as (
@@ -351,10 +425,10 @@ const bank: Action = async (req) => {
          'topics', (select jsonb_agg(jsonb_build_object('id', id, 'name', name, 'blurb', blurb) order by sort) from bank_topics),
          'facts', (select jsonb_agg(jsonb_strip_nulls(jsonb_build_object('id', f.id, 'topic', f.topic_id, 'say', f.say, 'from', to_jsonb(f.asked_in), 'see', f.see, 'note', f.note, 'extra', nullif(f.extra, false),
            'questions', qs.questions)) order by f.sort) from bank_facts f left join qs on qs.fact_id = f.id)
-       ) as bank`, [meta.version])
+       ) as bank`, [user.bank_version])
     bankCache = { db, key, json: JSON.stringify(all.bank) }
   }
-  return new Response(bankCache.json, { status: 200, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers } })
+  return new Response(bankCache.json, { status: 200, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', etag, ...headers } })
 }
 
 /* ---------- What the instructor learns from ---------- */
@@ -421,39 +495,84 @@ const learn: Action = async (req) => {
   return reply(200, { signals: missing.slice(0, CATCH_UP).map(toSignal), more: missing.length > CATCH_UP, since, now: Date.now() }, headers)
 }
 
-/** The saved models, for a browser that has none. With `old=1` also the latest answers, and the answers from before signals were kept. */
+/** The saved models, for a browser that has none. With `old=1` also the latest answers, and the answers from before signals were kept (skipped when `version` matches the saved model). With `catchup=1` also un-snapshotted signals after the saved model's tail. */
 const learned: Action = async (req) => {
-  const { user, headers } = await requireUser(req)
+  const { user, headers } = await requireUser(req, 'model')
   const q = new URL(req.url).searchParams, epoch = readEpoch(q.get('epoch'))
-  const db = getDb()
   const wantOld = q.get('old') === '1'
-  const modelQuery = db.query<{ epoch: number; version: string; answers: number; seen: unknown; data: unknown; since: Date | string | null; updated_at: Date | string }>(
-    'select epoch, version, answers, seen, data, since, updated_at from learner_models where user_id = $1', [user.id])
-  if (!wantOld) {
-    const { rows: [m] } = await modelQuery
-    return reply(200, {
-      model: m && m.data !== null && m.epoch === epoch ? { version: m.version, answers: m.answers, seen: m.seen, data: m.data, at: new Date(m.updated_at).toISOString() } : null,
-      since: erasedAt(m?.since), now: Date.now(),
-    }, headers)
+  const wantCatchup = q.get('catchup') === '1'
+  const wantVersion = q.get('version') || null
+  const hasEpochModel = user.m_data !== null && user.m_data !== undefined && user.m_epoch === epoch
+  const model = hasEpochModel
+    ? { version: user.m_version!, answers: user.m_answers!, seen: user.m_seen, data: user.m_data, at: new Date(user.m_updated_at!).toISOString() }
+    : null
+  const since = erasedAt(user.m_since)
+  if (!wantOld && !wantCatchup) return reply(200, { model, since, now: Date.now() }, headers)
+
+  const modelMatches = !!model && !!wantVersion && model.version === wantVersion
+  const needOldScan = wantOld && !modelMatches
+  const catchupSeen = model && (!wantVersion || model.version === wantVersion) ? cleanSeen(model.seen) : {}
+  const db = getDb()
+
+  const parts: string[] = []
+  const params: unknown[] = [user.id, epoch]
+  let pIdx = 2
+  if (wantOld) {
+    parts.push(
+      `coalesce((select jsonb_agg(to_jsonb(r) order by r.at desc, r.visit, r.seq desc) from (
+         select ${COLUMNS.join(', ')} from answer_signals where user_id = $1 and epoch = $2 order by at desc, visit, seq desc limit ${LATEST}
+       ) r), '[]'::jsonb) as recent`)
   }
-  const [{ rows: [m] }, { rows }, { rows: latest }] = await Promise.all([
-    modelQuery,
+  if (needOldScan) {
+    params.push(since)
+    const sParam = `$${++pIdx}`
     /* Log entries with `signal` have a measured answer of their own. */
-    db.query<{ at: Date | string; data: Record<string, unknown> }>(
-      `select at, data from (
+    parts.push(
+      `coalesce((select jsonb_agg(jsonb_build_object('at', y.at, 'data', y.data) order by y.at, y.id) from (
          select e.at, e.id, e.data from events e where e.user_id = $1 and e.type = 'answer' and e.data ? 'q' and e.data ? 'ok' and not e.data ? 'signal'
            and e.at > coalesce((select max(r.at) from events r where r.user_id = $1 and r.type = 'progress_reset'), '-infinity')
-           and e.at > coalesce((select l.since from learner_models l where l.user_id = $1), '-infinity')
+           and e.at > coalesce(${sParam}::timestamptz, '-infinity')
          order by e.at desc, e.id desc limit ${OLD_ANSWERS}
-       ) x order by at, id`, [user.id]),
-    db.query(`select ${COLUMNS.join(', ')} from answer_signals where user_id = $1 and epoch = $2 order by at desc, visit, seq desc limit ${LATEST}`, [user.id, epoch]),
-  ])
-  return reply(200, {
-    model: m && m.data !== null && m.epoch === epoch ? { version: m.version, answers: m.answers, seen: m.seen, data: m.data, at: new Date(m.updated_at).toISOString() } : null,
-    since: erasedAt(m?.since), now: Date.now(),
-    recent: latest.map(toSignal),
-    old: rows.map(({ at, data: d }) => ({ at: new Date(at).toISOString(), q: d.q, rule: d.rule, ok: d.ok, ms: d.ms, where: d.where })),
-  }, headers)
+       ) y), '[]'::jsonb) as old`)
+  }
+  if (wantCatchup) {
+    params.push(JSON.stringify(catchupSeen))
+    const seenParam = `$${++pIdx}`
+    parts.push(
+      `coalesce((select jsonb_agg(to_jsonb(d) order by d._turn, d.visit, d.seq) from (
+         with seen as (
+           select key::uuid as visit, value::int as seq from jsonb_each_text(${seenParam}::jsonb)
+         ),
+         keys as (
+           select visit, seq, turn from (
+             select a.visit, a.seq, max(a.at) over (partition by a.visit order by a.seq) as turn
+             from answer_signals a left join seen k on k.visit = a.visit
+             where a.user_id = $1 and a.epoch = $2 and a.seq > coalesce(k.seq, 0)
+           ) x order by turn, visit, seq limit ${CATCH_UP + 1}
+         )
+         select keys.turn as _turn, ${COLUMNS.map((c) => `a.${c}`).join(', ')}
+         from keys join answer_signals a on a.user_id = $1 and a.visit = keys.visit and a.seq = keys.seq
+       ) d), '[]'::jsonb) as delta`)
+  }
+  const { rows: [extra] } = await db.query<{
+    recent?: Record<string, unknown>[]
+    old?: { at: string; data: Record<string, unknown> }[]
+    delta?: Record<string, unknown>[]
+  }>(`select ${parts.join(', ')}`, params)
+
+  const body: Record<string, unknown> = { model, since, now: Date.now() }
+  if (wantOld) {
+    body.recent = (extra.recent ?? []).map(toSignal)
+    body.old = needOldScan
+      ? (extra.old ?? []).map(({ at, data: d }) => ({ at: new Date(at).toISOString(), q: d.q, rule: d.rule, ok: d.ok, ms: d.ms, where: d.where }))
+      : []
+  }
+  if (wantCatchup) {
+    const missing = extra.delta ?? []
+    body.delta = missing.slice(0, CATCH_UP).map(toSignal)
+    body.more = missing.length > CATCH_UP
+  }
+  return reply(200, body, headers)
 }
 
 /** Erases every measured answer and the models. The activity log stays. */
@@ -582,15 +701,15 @@ export const handle = async (req: Request): Promise<Response> => {
     const action = table && Object.hasOwn(table, name) ? table[name] : undefined
     if (!action) return reply(Object.hasOwn(GET, name) || Object.hasOwn(POST, name) ? 405 : 404, { error: 'Not found.', code: 'missing' })
     if (req.method === 'POST') checkOrigin(req)
-    /* Now and then, clear out old tries and expired sessions in the background. */
+    const res = await action(req)
+    /* Now and then, clear out old tries and expired sessions in the background after the response is ready. */
     if (req.method === 'POST' && Math.random() < 0.02) {
-      const db = getDb()
-      background(Promise.all([
-        db.query(`delete from attempts where at < now() - interval '1 day'`),
-        db.query(`delete from sessions where expires_at < now()`),
-      ]))
+      try {
+        const db = getDb()
+        background(db.query(`with a as (delete from attempts where at < now() - interval '1 day') delete from sessions where expires_at < now()`))
+      } catch { /* no db configured */ }
     }
-    return await action(req)
+    return res
   } catch (e) {
     if (e instanceof Stop) {
       const headers: Record<string, string> = {}

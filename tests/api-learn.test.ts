@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
+import { setDb } from '../server/db'
 import { cleanSignal, cleanSignals } from '../server/signals'
 import type { Signal } from '../src/lib/signals'
 import { Browser, PASS, db, ev, join } from './api-helpers'
@@ -377,5 +378,89 @@ describe('the spreadsheet', () => {
   it('is just the header for someone new', async () => {
     const { b } = await join()
     expect((await b.get('signals')).text).toMatch(/^at,visit,[\w,]+,received_at\r\n$/)
+  })
+})
+
+describe('fast learn bootstrap (version skip and catchup)', () => {
+  it('skips scanning legacy events when version matches the saved model, and scans when mismatched', async () => {
+    const { b } = await join()
+    const visit = randomUUID()
+    const oldAt = new Date(Date.now() - 30 * MINUTE).toISOString()
+    await b.post('sync', { events: [ev('answer', { q: 's-stop-1', rule: 's-stop', ok: true, where: 'study', ms: 2000 }, oldAt)] })
+    await b.post('learn', { epoch: 0, signals: [signal(visit, 1)], seen: { [visit]: 1 }, model: model(1, { version: '3-45.34.24.43-abc', seen: { [visit]: 1 } }) })
+
+    let scannedEvents = 0
+    setDb({
+      query: <T,>(sql: string, params?: unknown[]) => {
+        if (sql.includes('from events e')) scannedEvents++
+        return db.query<T>(sql, params)
+      },
+    })
+    try {
+      const hit = await b.get('learn?epoch=0&old=1&version=3-45.34.24.43-abc')
+      expect(hit.status).toBe(200)
+      expect(hit.json.model).toMatchObject({ version: '3-45.34.24.43-abc', answers: 1 })
+      expect(hit.json.old).toEqual([])
+      expect(hit.json.recent).toHaveLength(1)
+      expect(hit.json).not.toHaveProperty('delta')
+      expect(scannedEvents).toBe(0)
+
+      const miss = await b.get('learn?epoch=0&old=1&version=other-version')
+      expect(miss.status).toBe(200)
+      expect(miss.json.old).toMatchObject([{ q: 's-stop-1', ok: true }])
+      expect(scannedEvents).toBe(1)
+    } finally { setDb(db) }
+  })
+
+  it('returns un-snapshotted catch-up signals in delta/more when catchup=1 is passed', async () => {
+    const { b, username } = await join()
+    const [A, B] = [randomUUID(), randomUUID()]
+    const base = Date.now() - 40 * MINUTE
+    await b.post('learn', {
+      epoch: 0,
+      signals: [
+        signal(A, 1, { at: new Date(base).toISOString() }),
+        signal(A, 2, { at: new Date(base + MINUTE).toISOString() }),
+      ],
+      seen: { [A]: 2 },
+      model: model(2, { version: 'v-cur', seen: { [A]: 2 } }),
+    })
+    await b.post('learn', {
+      epoch: 0,
+      signals: [
+        signal(A, 3, { at: new Date(base + 2 * MINUTE).toISOString() }),
+        signal(B, 1, { at: new Date(base + 3 * MINUTE).toISOString() }),
+      ],
+      seen: { [A]: 3, [B]: 1 },
+    })
+
+    const other = await second(username)
+    const fast = (await other.get('learn?epoch=0&old=1&version=v-cur&catchup=1')).json
+    expect(fast.model).toMatchObject({ version: 'v-cur', answers: 2, seen: { [A]: 2 } })
+    expect(fast.old).toEqual([])
+    expect(fast.more).toBe(false)
+    expect(fast.delta.map((s: Signal) => [s.visit, s.seq])).toEqual([[A, 3], [B, 1]])
+    expect(fast.recent).toHaveLength(4)
+
+    /* When version mismatches, client rebuilds from scratch so catchup starts from empty seen. */
+    const rebuild = (await other.get('learn?epoch=0&old=1&version=v-new&catchup=1')).json
+    expect(rebuild.delta.map((s: Signal) => [s.visit, s.seq])).toEqual([[A, 1], [A, 2], [A, 3], [B, 1]])
+    expect(rebuild.more).toBe(false)
+  })
+
+  it('caps catchup delta at 300 rows and sets more=true when more signals exist', async () => {
+    const { b, id } = await join()
+    const visit = randomUUID()
+    await db.query(
+      `insert into answer_signals (user_id, visit, seq, epoch, at, about, q, kind, topic, place, chars, hard, taught, ok, given, guessed, hour, weekday, pos)
+       select $1, $2, n, 0, now() - interval '1 hour' + make_interval(secs => n), 's-stop', 's-stop-1', 'mc', 'signs', 'drive', 50, false, false, true, 'Stop', false, 10, 1, 1
+       from generate_series(1, 305) n`, [id, visit])
+    const r = (await b.get('learn?epoch=0&catchup=1')).json
+    expect(r.delta).toHaveLength(300)
+    expect(r.delta[0].seq).toBe(1)
+    expect(r.delta[299].seq).toBe(300)
+    expect(r.more).toBe(true)
+    expect(r).not.toHaveProperty('old')
+    expect(r).not.toHaveProperty('recent')
   })
 })

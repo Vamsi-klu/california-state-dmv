@@ -33,6 +33,7 @@ create table if not exists events (
 create index if not exists events_user_time on events (user_id, at desc, id desc);
 create index if not exists events_user_received on events (user_id, received_at desc);
 create index if not exists events_user_type_time on events (user_id, type, at desc, id desc);
+create index if not exists events_user_legacy_answer on events (user_id, at desc, id desc) where type = 'answer' and not (data ? 'signal');
 
 -- Counts recent tries, to slow down password guessing. Old rows are deleted as new ones arrive.
 create table if not exists attempts (

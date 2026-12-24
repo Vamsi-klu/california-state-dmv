@@ -18,7 +18,7 @@ export const getDb = (): Db => {
   const url = process.env.DATABASE_URL
   if (!url) throw new Error('DATABASE_URL is not set')
   /* query_timeout runs client-side in pg so Neon's transaction-mode PgBouncer (-pooler) never rejects a statement_timeout startup parameter. */
-  const pool = new pg.Pool({ connectionString: strictTls(url), max: 5, connectionTimeoutMillis: 8000, idleTimeoutMillis: 10_000, query_timeout: 12_000 })
+  const pool = new pg.Pool({ connectionString: strictTls(url), max: 5, connectionTimeoutMillis: 8000, idleTimeoutMillis: 60_000, query_timeout: 12_000 })
   pool.on('error', (e) => console.error(JSON.stringify({ at: 'pool', message: e.message })))
   attachDatabasePool(pool)
   db = pool as unknown as Db
