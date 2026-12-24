@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { MouseEvent } from 'react'
 import { CONCEPT, QUESTION } from '../data'
-import { ApiError, api } from '../lib/account'
+import { ApiError, api, currentSpeaker } from '../lib/account'
 import type { Loaded } from '../lib/bank'
 import { planFor } from '../lib/engine'
 import type { DayNo } from '../lib/engine'
@@ -113,13 +113,15 @@ export const Activity = ({ before, bank, onClearLog, onHome }: ActivityProps) =>
     try { const p = await api<Page>(`activity?show=${show}&before=${encodeURIComponent(page.next)}`); setPage({ events: [...page.events, ...p.events], next: p.next }) } catch (e) { setMoreError((e as ApiError).message) } finally { setBusy(false) }
   }
   const download = async (e: MouseEvent<HTMLAnchorElement>) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return
     e.preventDefault()
     if (dlBusy) return
     setDlBusy(true); setDlError('')
     try {
       await before()
-      const res = await fetch('/api/download', { cache: 'no-store' })
-      if (!res.ok) {
+      const who = currentSpeaker()
+      const res = await fetch('/api/download', { cache: 'no-store', headers: who ? { 'x-user': who } : {} })
+      if (!res.ok || !res.headers.get('content-type')?.includes('text/csv')) {
         const j = await res.json().catch(() => null) as { error?: string } | null
         throw new Error(j?.error ?? (res.status === 401 ? 'Your login has ended. Log in again to download.' : 'Could not download right now. Try again in a minute.'))
       }

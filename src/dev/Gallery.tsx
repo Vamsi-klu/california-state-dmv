@@ -2,7 +2,7 @@ import { QUESTIONS } from '../data'
 import { ROAD_LOOK, SHAPE_LOOK } from '../data/looks'
 import { DAYS } from '../lib/engine'
 import { Postcard } from '../ui/Postcard'
-import { VisualView } from '../ui/bits'
+import { VisualView } from '../ui/VisualView'
 import { SceneView } from '../ui/SceneView'
 import type { RoadSignId, Scene, ShapeId, Visual } from '../data'
 

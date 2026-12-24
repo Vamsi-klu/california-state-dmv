@@ -6,7 +6,8 @@ import { AnsweredContext, useWatch } from '../lib/signals'
 import type { OnAnswer } from '../lib/signals'
 import { TopCar } from './Road'
 import { SceneView } from './SceneView'
-import { VisualView, useNumberKeys } from './bits'
+import { useNumberKeys } from './bits'
+import { VisualView } from './VisualView'
 import { useFresh, useReadFirst } from './fresh'
 
 interface Props<Q = Question> {

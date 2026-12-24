@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
@@ -111,5 +112,22 @@ describe('the practice exam page', () => {
     const html = renderToStaticMarkup(createElement(Exam, { state: s, onStart: nothing, onResume: nothing, onHome: nothing, onDrop: nothing }))
     expect(html).toContain('Continue at question 1')
     expect(html).toContain('Drop it')
+  })
+})
+
+describe('app wiring and bundle boundaries', () => {
+  it('wires cross-screen props in App.tsx and keeps heavy SVG visuals out of bits.tsx', () => {
+    const app = readFileSync('src/App.tsx', 'utf8')
+    expect(app).toContain('onClearLog={clearLog}')
+    expect(app).toContain('bankError={bankError} onRetry={retryBank}')
+    expect(app).toContain('onContinue={drive} onDrop={closeExam}')
+    expect(app).toContain('onMore={(givenUpIds = [])')
+
+    const bits = readFileSync('src/ui/bits.tsx', 'utf8')
+    expect(bits).not.toContain('./Road')
+    expect(bits).not.toContain('./RoadSign')
+    expect(bits).not.toContain('./SceneView')
+    expect(bits).not.toContain('./Sign')
+    expect(bits).not.toContain('VisualView')
   })
 })

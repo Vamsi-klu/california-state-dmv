@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react'
 import type { Fact } from '../../bank/types.ts'
 import { pictureOf, testsAsking } from '../lib/bank'
-import { SeeLink, VisualView } from './bits'
+import { SeeLink } from './bits'
+import { VisualView } from './VisualView'
 import { Explain } from './Points'
 
 /** One thing the 20 tests ask about: its picture, the rule, and where it comes from. Goes in a list with the class `fact-rows`. */

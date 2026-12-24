@@ -12,7 +12,7 @@ import type { Drill } from '../src/lib/bank'
 import { addDays, answerText, choicesFor, dialRight, freshState, parseState } from '../src/lib/engine'
 import type { State } from '../src/lib/engine'
 import { mergeStates } from '../src/lib/merge'
-import { VisualView } from '../src/ui/bits'
+import { VisualView } from '../src/ui/VisualView'
 
 const bank = indexBank(BANK)
 const questions = BANK.facts.flatMap((f) => f.questions)

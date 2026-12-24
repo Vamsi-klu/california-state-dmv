@@ -91,7 +91,7 @@ export const App = () => {
 
 const Trip = ({ user, onSignedOut }: { user: Account; onSignedOut: (message?: string) => void }) => {
   const expired = useCallback(() => onSignedOut('Your login has ended. Log in again, your progress is safe.'), [onSignedOut])
-  const { state, setState, track: log, status, finish: sendAll } = useAccountState(user, expired)
+  const { state, setState, track: log, status, finish: sendAll, clearLog } = useAccountState(user, expired)
   const [route, go, part] = useRoute()
   const { bank, error: bankError, retry: retryBank } = useBank()
   const today = useToday()
@@ -114,6 +114,10 @@ const Trip = ({ user, onSignedOut }: { user: Account; onSignedOut: (message?: st
   }, [])
   const [last, setLast] = useState<Session>()
   const [round, setRound] = useState(0)
+  const [skipped, setSkipped] = useState<{ route: Route; ids: string[] }>({ route: '', ids: [] })
+  useEffect(() => {
+    if (route !== 'lesson' && route !== 'fix') setSkipped((prev) => (prev.ids.length ? { route: '', ids: [] } : prev))
+  }, [route])
   const initialPlace = useRef(`${route}/${part}`)
   const moved = useRef(false)
   if (`${route}/${part}` !== initialPlace.current) moved.current = true
@@ -210,16 +214,23 @@ const Trip = ({ user, onSignedOut }: { user: Account; onSignedOut: (message?: st
           onAnswer={(ok, given, ms, how) => { logAnswer(QUESTION.get(ses!.items[ses!.idx])!, ok, given, ms, ses!.kind, how); setState((s) => answer(s, ok, today, given)) }}
           onRest={(done, left) => track('rest_stop', { done, left })} onNext={() => setState(advance)} onFinish={finish} onLeave={() => leave(ses!.kind)} />
       )
-      case 'lesson': case 'fix': return (
-        <Lesson key={`${route}${round}`} ids={route === 'fix' ? waiting : openingLesson(state, today)} concepts={state.concepts} pick={pick}
-          onProve={(q, ok, given, ms, how) => { logAnswer(QUESTION.get(q)!, ok, given, ms, 'coaching', how); setState((s) => record(s, q, ok, today, 'coach', given)) }} onMore={() => { setRound((n) => n + 1); window.scrollTo(0, 0) }} onLeave={() => leave('coaching')}
-          done={route === 'lesson' && dayStatus(state, day, today) === 'open' ? { label: planFor(day).kind === 'test' ? `Start ${planFor(day).title.toLowerCase()}` : `Start day ${day}`, go: () => begin(day) } : { label: 'Back home', go: () => exit() }} />
-      )
+      case 'lesson': case 'fix': {
+        const base = route === 'fix' ? waiting : openingLesson(state, today)
+        const skip = skipped.route === route && skipped.ids.length ? new Set(skipped.ids) : null
+        const ids = skip ? base.filter((id) => !skip.has(id)) : base
+        return (
+          <Lesson key={`${route}${round}`} ids={ids} concepts={state.concepts} pick={pick}
+            onProve={(q, ok, given, ms, how) => { logAnswer(QUESTION.get(q)!, ok, given, ms, 'coaching', how); setState((s) => record(s, q, ok, today, 'coach', given)) }}
+            onMore={(givenUpIds = []) => { if (givenUpIds.length) setSkipped((prev) => ({ route, ids: [...new Set([...(prev.route === route ? prev.ids : []), ...givenUpIds])] })); setRound((n) => n + 1); window.scrollTo(0, 0) }}
+            onLeave={() => leave('coaching')}
+            done={route === 'lesson' && dayStatus(state, day, today) === 'open' ? { label: planFor(day).kind === 'test' ? `Start ${planFor(day).title.toLowerCase()}` : `Start day ${day}`, go: () => begin(day) } : { label: 'Back home', go: () => exit() }} />
+        )
+      }
       case 'result': return <Result session={last!} waiting={waiting.length} onCoach={() => go('fix', true)} onHome={home} />
-      case 'notebook': return <Notebook state={state} today={today} bank={bank} onFix={() => go('fix')} onPractice={() => startDrill(missedDrill(bank!, state))} onHome={home} />
+      case 'notebook': return <Notebook state={state} today={today} bank={bank} bankError={bankError} onRetry={retryBank} onFix={() => go('fix')} onPractice={() => startDrill(missedDrill(bank!, state))} onHome={home} />
       case 'numbers': return <Numbers onHome={home} />
-      case 'exam': return <Exam state={state} onStart={startExam} onResume={() => go('quiz')} onHome={home} />
-      case 'activity': return <Activity before={sendAll} bank={bank} onHome={home} />
+      case 'exam': return <Exam state={state} onStart={startExam} onResume={() => go('quiz')} onContinue={drive} onDrop={closeExam} onHome={home} />
+      case 'activity': return <Activity before={sendAll} bank={bank} onClearLog={clearLog} onHome={home} />
       case 'drive': return (
         <Drive key={bank?.version} ins={ins} bank={bank} error={bankError} onRetry={() => { retryBank(); if (bank) void core.start(bank) }} state={state} onMet={() => patch({ met: true })} onStarted={() => track('drive_started')} onDashboard={() => exit('dashboard')}
           onAnswer={(pick, ok, given, ms, how) => {
