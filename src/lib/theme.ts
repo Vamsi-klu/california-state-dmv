@@ -10,8 +10,15 @@ let chosen: Theme | undefined
 const heard = new Set<() => void>()
 const theme = (): Theme => (chosen ??= read())
 const look = (): 'light' | 'dark' => { const t = theme(); return t === 'auto' ? (night().matches ? 'dark' : 'light') : t }
+const META_COLOR = { light: '#004d39', dark: '#0b2a22' } as const
 /** public/theme.js does the same before the first paint. */
-const show = () => { document.documentElement.dataset.theme = look(); heard.forEach((f) => f()) }
+const show = () => {
+  const current = look()
+  document.documentElement.dataset.theme = current
+  const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
+  if (meta) meta.content = META_COLOR[current]
+  heard.forEach((f) => f())
+}
 
 export const setTheme = (t: Theme) => {
   chosen = t

@@ -10,20 +10,48 @@ export interface Loaded extends Bank {
   question: Map<string, { q: Question; fact: Fact }>
   /** "7.12" (test 7, question 12) to the fact it asks about. */
   item: Map<string, Fact>
+  /** Facts grouped by topic id, in bank order. */
+  byTopic: Map<string, Fact[]>
+  /** How many of the 20 practice tests ask about each fact id. */
+  askedIn: Map<string, number>
 }
-export const indexBank = (b: Bank): Loaded => ({
-  ...b,
-  fact: new Map(b.facts.map((f) => [f.id, f])),
-  question: new Map(b.facts.flatMap((f) => f.questions.map((q) => [q.id, { q, fact: f }] as const))),
-  item: new Map(b.facts.flatMap((f) => f.from.map((x) => [x, f] as const))),
-})
+
+const askedCache = new WeakMap<Fact, number>()
+const countTests = (f: Fact): number => {
+  const seen = new Set<string>()
+  for (const x of f.from) { const dot = x.indexOf('.'); seen.add(dot >= 0 ? x.slice(0, dot) : x) }
+  return seen.size
+}
+
+export const indexBank = (b: Bank): Loaded => {
+  const fact = new Map<string, Fact>()
+  const question = new Map<string, { q: Question; fact: Fact }>()
+  const item = new Map<string, Fact>()
+  const byTopic = new Map<string, Fact[]>(b.topics.map((t) => [t.id, []]))
+  const askedIn = new Map<string, number>()
+  for (const f of b.facts) {
+    fact.set(f.id, f)
+    const count = countTests(f)
+    askedIn.set(f.id, count)
+    askedCache.set(f, count)
+    const list = byTopic.get(f.topic)
+    if (list) list.push(f); else byTopic.set(f.topic, [f])
+    for (const q of f.questions) question.set(q.id, { q, fact: f })
+    for (const x of f.from) item.set(x, f)
+  }
+  return { ...b, fact, question, item, byTopic, askedIn }
+}
 
 export const TESTS = Array.from({ length: 20 }, (_, i) => i + 1)
 export const TEST_LEN = 36
 export const testPage = (n: number) => `https://dmv-permit-test.com/california/practice-test-${n}.html`
 /** How many of the 20 tests ask about a fact. */
-export const testsAsking = (f: Fact): number => new Set(f.from.map((x) => x.split('.')[0])).size
-export const factsIn = (b: Bank, topic: string): Fact[] => b.facts.filter((f) => f.topic === topic)
+export const testsAsking = (f: Fact): number => {
+  let n = askedCache.get(f)
+  if (n === undefined) { n = countTests(f); askedCache.set(f, n) }
+  return n
+}
+export const factsIn = (b: Bank, topic: string): Fact[] => ('byTopic' in b ? [...((b as Loaded).byTopic.get(topic) ?? [])] : b.facts.filter((f) => f.topic === topic))
 /** The picture that goes with a question. For "tap the right sign" it is the right sign. */
 export const pictureOf = (q: Question): Visual | undefined => q.visual ?? (q.kind === 'pick' ? q.options[0] : undefined)
 

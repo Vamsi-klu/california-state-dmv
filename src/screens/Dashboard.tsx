@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { ReactNode } from 'react'
+import type { MouseEvent, ReactNode } from 'react'
 import type { Mind, Point } from '../brain/mind'
 import { CONCEPT, QUESTION } from '../data'
+import { currentSpeaker } from '../lib/account'
 import type { Loaded } from '../lib/bank'
 import { EXAM_LEN, EXAM_PASS } from '../lib/engine'
 import type { State } from '../lib/engine'
@@ -11,7 +12,7 @@ import type { Signal } from '../lib/signals'
 import { Back } from '../ui/bits'
 import { Bar, Drop, Equalizer, Layer, Numbers, PassLine, RangeTrack, SaidTrack, Speedo, TestColumns } from '../ui/charts/Charts'
 import { EARLY, ago, between, count, pct, points, two } from '../lib/say'
-import { ENOUGH, GROUPS, beforeToday, fading, habitReport, modelReport, nextSteps, passesToExpect, saidAndCame, strategies, topicRows, traits, tryout } from '../ui/charts/insight'
+import { ENOUGH, GROUPS, beforeToday, fading, habitReport, modelReport, nextSteps, openPoints, passesToExpect, saidAndCame, strategies, topicRows, traits, tryout } from '../ui/charts/insight'
 import type { Exam, Finding, HabitReport, NextStep, Strategies, Trait } from '../ui/charts/insight'
 import { everything, noticed } from '../ui/charts/signalText'
 import { EXPERT_TEXT, HABIT_TEXT, LASTS_TEXT, MOVE_TEXT } from '../ui/charts/words'
@@ -28,6 +29,8 @@ export interface DashboardProps {
   onDrive: () => void
   onPause: (paused: boolean) => void
   onErase: () => Promise<void>
+  /** Flushes unsent signals before downloading the CSV spreadsheet. */
+  onBeforeDownload?: () => Promise<unknown>
   onHome: () => void
 }
 
@@ -55,27 +58,43 @@ export const Dashboard = (p: DashboardProps) => {
   )
 }
 
-const Live = ({ instructor, mind, bank, state, today, onDrive, onPause, onErase, onHome }: DashboardProps & { mind: Mind; bank: Loaded }) => {
+const Live = ({ instructor, mind, bank, state, today, onDrive, onPause, onErase, onBeforeDownload, onHome }: DashboardProps & { mind: Mind; bank: Loaded }) => {
   const { tick, test, recent, paused } = instructor
-  const clock = useNow()
+  const clock = useNow(20_000)
+  const examClock = useNow(300_000)
   const now = Math.max(clock, mind.brain.sitting.last)
+  const examNow = useMemo(() => Math.max(examClock, mind.brain.sitting.last), [examClock, tick, mind]) // eslint-disable-line
   const { brain } = mind
+  const { n } = brain
+  const cachedForecast = n > 0 ? instructor.forecast : undefined
   const v = useMemo(() => {
-    const day = brain.exam(test, EXAM_PASS)
-    return { day, now: brain.exam(now, EXAM_PASS), next: nextSteps(mind, test, day.score), topics: topicRows(mind, test, day.score), fading: fading(mind, now, test), habits: habitReport(mind.habits), traits: traits(brain) }
-  }, [mind, brain, tick, now, test])
-  const plans = useMemo(() => strategies(mind, now, test), [mind, tick, now, test])
+    if (!n) return null
+    const day = cachedForecast?.tests ? cachedForecast : brain.exam(test, EXAM_PASS)
+    const open = openPoints(mind, test, day.score)
+    return {
+      day,
+      now: brain.exam(examNow, EXAM_PASS),
+      next: nextSteps(mind, test, day.score, open),
+      topics: topicRows(mind, test, day.score, open),
+      fading: fading(mind, examNow, test),
+      habits: habitReport(mind.habits),
+      traits: traits(brain),
+    }
+  }, [n, mind, brain, tick, examNow, test, cachedForecast])
+  const [plansOpen, setPlansOpen] = useState(false)
+  const [netsOpen, setNetsOpen] = useState(false)
+  const plans = useMemo(() => (n > 0 && (plansOpen || netsOpen) ? strategies(mind, examNow, test) : undefined), [n, plansOpen, netsOpen, mind, tick, examNow, test])
   const topic = (t: number) => bank.topics[t]?.name ?? ''
   const fact = (i: number) => { const { id } = mind.course.units[i]; return bank.fact.get(id)?.say ?? CONCEPT.get(id)?.title ?? id }
-  const { n } = brain, when = testWhen(state, today)
+  const when = testWhen(state, today)
   return (
     <main className="page dashboard">
       <Back onClick={onHome} />
       <h1>Your dashboard</h1>
       <p className="live"><i />{n ? `Live. It follows every answer. The last one was ${ago(now - brain.sitting.last)}.` : 'Live. It follows every answer.'}</p>
       {paused && <p className="paused">Measuring is paused. Your instructor only sees what you answer and when, not how.</p>}
-      <WillIPass n={n} day={v.day} now={v.now} line={mind.line} at={now} when={when} past={!!state.testDate} onDrive={onDrive} />
-      {n > 0 && <>
+      <WillIPass n={n} day={v?.day} now={v?.now} line={mind.line} at={now} when={when} past={!!state.testDate} onDrive={onDrive} />
+      {v && <>
         <Next steps={v.next} topic={topic} onDrive={onDrive} />
         <section>
           <h2>Where the points are</h2>
@@ -92,21 +111,21 @@ const Live = ({ instructor, mind, bank, state, today, onDrive, onPause, onErase,
         <section className="hood">
           <h2>Under the hood</h2>
           <p>How your instructor makes its choices. You do not need any of this to pass.</p>
-          <Plans plans={plans} />
+          <Plans plans={plans} open={plansOpen} onOpenChange={setPlansOpen} />
           <Models mind={mind} />
-          <Networks plans={plans} memory={brain.h} />
+          <Networks plans={plans} open={netsOpen} onOpenChange={setNetsOpen} memory={brain.h} />
           <Signals recent={recent} bank={bank} now={now} />
         </section>
       </>}
-      <YourData n={n} paused={paused} onPause={onPause} onErase={onErase} />
+      <YourData n={n} paused={paused} onPause={onPause} onErase={onErase} onBeforeDownload={onBeforeDownload} />
     </main>
   )
 }
 
 /* ---------- 1. Will I pass? ---------- */
 
-const WillIPass = ({ n, day, now, line, at, when, past, onDrive }: { n: number; day: Exam; now: Exam; line: Point[]; at: number; when: string; /** A saved test date is over. Only looked at when `when` is a week ahead. */ past: boolean; onDrive: () => void }) => {
-  if (!n) return (
+const WillIPass = ({ n, day, now, line, at, when, past, onDrive }: { n: number; day?: Exam; now?: Exam; line: Point[]; at: number; when: string; /** A saved test date is over. Only looked at when `when` is a week ahead. */ past: boolean; onDrive: () => void }) => {
+  if (!n || !day || !now) return (
     <section className="cluster empty" aria-label="Will you pass?">
       <Speedo />
       <div className="lead">
@@ -239,31 +258,37 @@ const Learning = ({ traits: { pace, keep, stick, usual }, report, mind }: { trai
 
 /* ---------- 6 to 9. Under the hood ---------- */
 
-const Hood = ({ title, line, children }: { title: string; line: string; children: () => ReactNode }) => {
-  const [open, setOpen] = useState(false)
+const Hood = ({ title, line, open: controlled, onOpenChange, children }: { title: string; line: string; open?: boolean; onOpenChange?: (v: boolean) => void; children: () => ReactNode }) => {
+  const [localOpen, setLocalOpen] = useState(false)
+  const open = controlled ?? localOpen
+  const setOpen = (v: boolean) => { if (onOpenChange) onOpenChange(v); else setLocalOpen(v) }
   return <details className="panel" onToggle={(e) => { if (e.target === e.currentTarget) setOpen(e.currentTarget.open) }}><summary><h3>{title}<small>{line}</small></h3></summary>{open && <div>{children()}</div>}</details>
 }
 
-const Plans = ({ plans: s }: { plans: Strategies }) => {
-  const top = Math.max(0.01, ...s.rows.map((r) => r.value)), used = s.rows.reduce((a, r) => a + r.used, 0)
-  const most = Math.max(0.2, ...s.rows.map((r) => Math.max(Math.abs(r.effect.low), Math.abs(r.effect.high))))
-  const clear = (up: boolean) => s.rows.filter((r) => r.sure && r.effect.diff > 0 === up).map((r) => lower(MOVE_TEXT[r.move].name)), good = clear(true), bad = clear(false)
+const Plans = ({ plans: s, open, onOpenChange }: { plans?: Strategies; open: boolean; onOpenChange: (v: boolean) => void }) => {
+  const line = s ? (s.pick ? `Favorite right now: ${lower(MOVE_TEXT[s.pick].name)}` : 'Nothing to choose from right now') : 'Eight ways to pick your next question'
   return (
-    <Hood title="Which strategies work for you" line={s.pick ? `Favorite right now: ${lower(MOVE_TEXT[s.pick].name)}` : 'Nothing to choose from right now'}>{() => <>
-      <p>Before each question your instructor chooses one of eight strategies. A neural network trained by deep Q-learning gives each one a value: what it expects you to gain over the next 20 questions or so. A value of 30 is one point on the exam. Later answers show what really stuck.</p>
-      <ul className="plans">{s.rows.map((r) => (
-        <li key={r.move} className={r.move === s.pick ? 'pick' : ''}>
-          <h4>{MOVE_TEXT[r.move].name}{r.move === s.pick && <span>Favorite now</span>}</h4>
-          <p>{MOVE_TEXT[r.move].does}</p>
-          <dl>
-            <div><dt>Value now</dt><dd>{r.open ? <><Bar share={r.value / top} />{two(r.value)}</> : 'Nothing to use it on'}</dd></div>
-            <div><dt>Used</dt><dd>{count(r.used, 'time')}</dd></div>
-            <div className="later"><dt>Remembered later</dt><dd>{r.effect.n ? <><RangeTrack value={r.effect.diff} low={r.effect.low} high={r.effect.high} most={most} sure={r.sure} /><span>{hundred(r.effect.diff) === 0 ? 'As expected' : `${hundred(r.effect.diff)} in 100 ${r.effect.diff > 0 ? 'more' : 'less'} than expected`}, likely {signed(r.effect.low)} to {signed(r.effect.high)}, from {count(r.effect.n, 'check')}</span></> : 'Not checked yet'}</dd></div>
-          </dl>
-        </li>
-      ))}</ul>
-      <p className="under">{good.length > 0 && `Clearly better for you than expected: ${and(good)}. `}{bad.length > 0 && `Clearly worse for you than expected: ${and(bad)}. `}{!good.length && !bad.length && 'So far no strategy is clearly better or worse for you than expected.'} {used > 0 && 'A few choices are made on purpose just to try something else.'}</p>
-    </>}</Hood>
+    <Hood title="Which strategies work for you" line={line} open={open} onOpenChange={onOpenChange}>{() => {
+      if (!s) return null
+      const top = Math.max(0.01, ...s.rows.map((r) => r.value)), used = s.rows.reduce((a, r) => a + r.used, 0)
+      const most = Math.max(0.2, ...s.rows.map((r) => Math.max(Math.abs(r.effect.low), Math.abs(r.effect.high))))
+      const clear = (up: boolean) => s.rows.filter((r) => r.sure && r.effect.diff > 0 === up).map((r) => lower(MOVE_TEXT[r.move].name)), good = clear(true), bad = clear(false)
+      return <>
+        <p>Before each question your instructor chooses one of eight strategies. A neural network trained by deep Q-learning gives each one a value: what it expects you to gain over the next 20 questions or so. A value of 30 is one point on the exam. Later answers show what really stuck.</p>
+        <ul className="plans">{s.rows.map((r) => (
+          <li key={r.move} className={r.move === s.pick ? 'pick' : ''}>
+            <h4>{MOVE_TEXT[r.move].name}{r.move === s.pick && <span>Favorite now</span>}</h4>
+            <p>{MOVE_TEXT[r.move].does}</p>
+            <dl>
+              <div><dt>Value now</dt><dd>{r.open ? <><Bar share={r.value / top} />{two(r.value)}</> : 'Nothing to use it on'}</dd></div>
+              <div><dt>Used</dt><dd>{count(r.used, 'time')}</dd></div>
+              <div className="later"><dt>Remembered later</dt><dd>{r.effect.n ? <><RangeTrack value={r.effect.diff} low={r.effect.low} high={r.effect.high} most={most} sure={r.sure} /><span>{hundred(r.effect.diff) === 0 ? 'As expected' : `${hundred(r.effect.diff)} in 100 ${r.effect.diff > 0 ? 'more' : 'less'} than expected`}, likely {signed(r.effect.low)} to {signed(r.effect.high)}, from {count(r.effect.n, 'check')}</span></> : 'Not checked yet'}</dd></div>
+            </dl>
+          </li>
+        ))}</ul>
+        <p className="under">{good.length > 0 && `Clearly better for you than expected: ${and(good)}. `}{bad.length > 0 && `Clearly worse for you than expected: ${and(bad)}. `}{!good.length && !bad.length && 'So far no strategy is clearly better or worse for you than expected.'} {used > 0 && 'A few choices are made on purpose just to try something else.'}</p>
+      </>
+    }}</Hood>
   )
 }
 const signed = (x: number) => (hundred(x) === 0 ? '0' : `${x < 0 ? 'minus' : 'plus'} ${hundred(x)}`)
@@ -286,22 +311,25 @@ const Models = ({ mind }: { mind: Mind }) => {
   )
 }
 
-const Networks = ({ plans: s, memory }: { plans: Strategies; /** The numbers the recurrent network keeps. */ memory: Float32Array }) => {
-  const [inputs, first, second] = s.layers
+const Networks = ({ plans: s, open, onOpenChange, memory }: { plans?: Strategies; open: boolean; onOpenChange: (v: boolean) => void; /** The numbers the recurrent network keeps. */ memory: Float32Array }) => {
   const tried = tryout()
   return (
-    <Hood title="The networks at work" line="Two small neural networks, live">{() => <>
-      <h4>The one that reads your answers</h4>
-      <p>It keeps {memory.length} numbers about you and changes them after every answer. It worked out by itself what each number means, so they have no names. Up is above zero, down is below.</p>
-      <Equalizer values={memory} />
-      <Numbers head={['Number', 'Now']} rows={[...memory].map((v, i) => [i + 1, two(v)])} />
-      <h4>The one that chooses a strategy</h4>
-      <p>It looks at {inputs.length} facts about this moment and passes them through two layers. A stronger color means more active. Orange is below zero.</p>
-      <Layer name="What it looks at" values={inputs} /><Layer name="First layer" values={first} /><Layer name="Second layer" values={second} />
-      <ul className="outputs" aria-label="Value of each strategy">{s.rows.map((r) => <li key={r.move} className={r.move === s.pick ? 'pick' : r.open ? '' : 'shut'}><span>{MOVE_TEXT[r.move].name}</span><strong>{two(r.value)}</strong></li>)}</ul>
-      <p className="under">The highest value wins, unless there is nothing to use it on (those are crossed out). Results from your own later answers can tip the balance.</p>
-      {tried && <p className="under">Tested before release on {tried.learners.toLocaleString('en-US')} made-up learners, all with the same study time. With your instructor they got {tried.mine.toFixed(1)} of 36 right on test day. With the 20 tests in order they got {tried.tests.toFixed(1)}.</p>}
-    </>}</Hood>
+    <Hood title="The networks at work" line="Two small neural networks, live" open={open} onOpenChange={onOpenChange}>{() => {
+      if (!s) return null
+      const [inputs, first, second] = s.layers
+      return <>
+        <h4>The one that reads your answers</h4>
+        <p>It keeps {memory.length} numbers about you and changes them after every answer. It worked out by itself what each number means, so they have no names. Up is above zero, down is below.</p>
+        <Equalizer values={memory} />
+        <Numbers head={['Number', 'Now']} rows={[...memory].map((v, i) => [i + 1, two(v)])} />
+        <h4>The one that chooses a strategy</h4>
+        <p>It looks at {inputs.length} facts about this moment and passes them through two layers. A stronger color means more active. Orange is below zero.</p>
+        <Layer name="What it looks at" values={inputs} /><Layer name="First layer" values={first} /><Layer name="Second layer" values={second} />
+        <ul className="outputs" aria-label="Value of each strategy">{s.rows.map((r) => <li key={r.move} className={r.move === s.pick ? 'pick' : r.open ? '' : 'shut'}><span>{MOVE_TEXT[r.move].name}</span><strong>{two(r.value)}</strong></li>)}</ul>
+        <p className="under">The highest value wins, unless there is nothing to use it on (those are crossed out). Results from your own later answers can tip the balance.</p>
+        {tried && <p className="under">Tested before release on {tried.learners.toLocaleString('en-US')} made-up learners, all with the same study time. With your instructor they got {tried.mine.toFixed(1)} of 36 right on test day. With the 20 tests in order they got {tried.tests.toFixed(1)}.</p>}
+      </>
+    }}</Hood>
   )
 }
 
@@ -323,10 +351,40 @@ const Signals = ({ recent, bank, now }: { recent: Signal[]; bank: Loaded; now: n
 
 /* ---------- 10. Your data ---------- */
 
-const YourData = ({ n, paused, onPause, onErase }: { n: number; paused: boolean; onPause: (p: boolean) => void; onErase: () => Promise<void> }) => {
+const YourData = ({ n, paused, onPause, onErase, onBeforeDownload }: { n: number; paused: boolean; onPause: (p: boolean) => void; onErase: () => Promise<void>; onBeforeDownload?: () => Promise<unknown> }) => {
   const [step, setStep] = useState<'' | 'ask' | 'busy' | 'done'>('')
   const [error, setError] = useState('')
+  const [pauseNote, setPauseNote] = useState('')
+  const [downloading, setDownloading] = useState(false)
+  const [downloadError, setDownloadError] = useState('')
   const erase = async () => { setStep('busy'); setError(''); try { await onErase(); setStep('done') } catch (e) { setError((e as Error).message); setStep('ask') } }
+  const togglePause = () => {
+    const next = !paused
+    onPause(next)
+    setPauseNote(next ? 'Measuring is paused. Only what you answer and when is saved.' : 'Measuring is on again.')
+  }
+  const download = async (e: MouseEvent<HTMLAnchorElement>) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return
+    e.preventDefault()
+    if (downloading) return
+    setDownloading(true); setDownloadError('')
+    try {
+      await onBeforeDownload?.()
+      const who = currentSpeaker()
+      const res = await fetch('/api/signals', { cache: 'no-store', headers: who ? { 'x-user': who } : {} })
+      if (!res.ok || !res.headers.get('content-type')?.includes('text/csv')) {
+        const body = await res.json().catch(() => null) as { error?: string } | null
+        throw new Error(body?.error || 'Could not download your data right now. Try again in a minute.')
+      }
+      const blob = await res.blob()
+      const url = URL.createObjectURL(blob)
+      const a = Object.assign(document.createElement('a'), { href: url, download: 'permit-signals.csv' })
+      document.body.append(a); a.click(); a.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 2000)
+    } catch (err) {
+      setDownloadError(err instanceof Error && err.message && err.name !== 'TypeError' ? err.message : 'You seem to be offline. Reconnect and try downloading again.')
+    } finally { setDownloading(false) }
+  }
   return (
     <section className="your-data">
       <h2>Your data</h2>
@@ -335,10 +393,12 @@ const YourData = ({ n, paused, onPause, onErase }: { n: number; paused: boolean;
       <p>It is saved in your account, and only used to choose your questions and to fill this page. While measuring is paused, only what you answer and when is saved. Your activity log goes on.</p>
       <p><strong>Page views:</strong> Vercel, which hosts this app, stores which page is opened and when, the website or page you came from, roughly where you are, such as the city, and your kind of browser and device. It gets no name and no answers with that. Pausing stops this too, except on the login page. Your other devices stop once they notice the pause. Page views cannot be downloaded or erased here.</p>
       <div className="actions">
-        <button type="button" className="quiet" aria-pressed={paused} onClick={() => onPause(!paused)}>{paused ? 'Start measuring again' : 'Pause measuring'}</button>
-        {n > 0 && <a className="quiet" href="/api/signals" download>Download it as a spreadsheet</a>}
+        <button type="button" className="quiet" aria-pressed={paused} onClick={togglePause}>{paused ? 'Start measuring again' : 'Pause measuring'}</button>
+        {n > 0 && <a className="quiet" href="/api/signals" download aria-busy={downloading} onClick={download}>{downloading ? 'Preparing spreadsheet' : 'Download it as a spreadsheet'}</a>}
         {n > 0 && step !== 'ask' && step !== 'busy' && <button type="button" className="quiet" onClick={() => setStep('ask')}>Erase it</button>}
       </div>
+      {pauseNote && <p role="status">{pauseNote}</p>}
+      {downloadError && <p className="alert" role="alert">{downloadError}</p>}
       {(step === 'ask' || step === 'busy') && (
         <div className="sure" role="group" aria-label="Erase what your instructor learned">
           <p>This erases what your instructor measured and learned about you, on all your devices. Your scores, topics and activity log stay. You cannot undo it.</p>

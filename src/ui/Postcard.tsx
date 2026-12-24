@@ -1,3 +1,4 @@
+import { useId } from 'react'
 import type { ReactNode } from 'react'
 import type { DayNo } from '../lib/engine'
 
@@ -34,11 +35,11 @@ const lin = (id: string, stops: [string, string][]) => (
   <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">{stops.map(([o, c]) => <stop key={o} offset={o} stopColor={c} />)}</linearGradient>
 )
 
-const ART: Record<DayNo, ReactNode> = {
-  1: (
+const ART: Record<DayNo, (id: string) => ReactNode> = {
+  1: (id) => (
     <>
-      <defs>{lin('p1', [['0', '#0f4b47'], ['.55', '#4fa28d'], ['1', '#d8efc8']])}</defs>
-      <rect width="800" height="500" fill="url(#p1)" />
+      <defs>{lin(id, [['0', '#0f4b47'], ['.55', '#4fa28d'], ['1', '#d8efc8']])}</defs>
+      <rect width="800" height="500" fill={`url(#${id})`} />
       <g fill="#f4ffd9" opacity=".22"><path d="M420-20 250 420H380L470-20ZM520-20 470 420H640L590-20ZM330-20 60 420H170L380-20Z" /></g>
       <g fill="#2c7a6b" opacity=".55">{[30, 110, 205, 300, 372, 455, 540, 610, 700, 770].map((x, i) => <path key={x} d={`M${x} 420V-10h${14 + (i % 3) * 5}V420Z`} />)}</g>
       <g fill="#7c3a22">
@@ -51,10 +52,10 @@ const ART: Record<DayNo, ReactNode> = {
       <Road edge="#1d6b54" />
     </>
   ),
-  2: (
+  2: (id) => (
     <>
-      <defs>{lin('p2', [['0', '#2f6f9f'], ['.6', '#9cc9dd'], ['1', '#e8f3f2']])}</defs>
-      <rect width="800" height="500" fill="url(#p2)" />
+      <defs>{lin(id, [['0', '#2f6f9f'], ['.6', '#9cc9dd'], ['1', '#e8f3f2']])}</defs>
+      <rect width="800" height="500" fill={`url(#${id})`} />
       <path d="M0 300 90 220 190 262 300 196 420 268 560 210 690 262 800 214V420H0Z" fill="#6c9fae" />
       <rect y="306" width="800" height="110" fill="#2b6d86" /><path d="M0 330H800M40 352H760M0 374H800" stroke="#4e93aa" strokeWidth="3" strokeDasharray="60 46" />
       <g stroke="#d1462f" fill="none">
@@ -74,10 +75,10 @@ const ART: Record<DayNo, ReactNode> = {
       <Road edge="#3c7a55" />
     </>
   ),
-  3: (
+  3: (id) => (
     <>
-      <defs>{lin('p3', [['0', '#3d8fd0'], ['.7', '#bfe2f3'], ['1', '#f3f8e6']])}</defs>
-      <rect width="800" height="500" fill="url(#p3)" />
+      <defs>{lin(id, [['0', '#3d8fd0'], ['.7', '#bfe2f3'], ['1', '#f3f8e6']])}</defs>
+      <rect width="800" height="500" fill={`url(#${id})`} />
       <g fill="#fff" opacity=".85"><path d="M90 110c12-22 42-20 54-4 18-12 42-4 46 12H86ZM330 70c10-18 36-16 46-4 16-10 36-2 40 12H326Z" /></g>
       <path d="M-10 420V130L70 104l60 30 30 120 40 20V420Z" fill="#8a97a3" /><path d="M-10 420V130L70 104l18 80-30 60 34 176Z" fill="#a4b0ba" />
       <path d="M440 420c6-130 26-250 86-292 40-26 92-18 106 24l16 96 40 40 30 132Z" fill="#9aa7b2" />
@@ -90,10 +91,10 @@ const ART: Record<DayNo, ReactNode> = {
       <Road edge="#3d7a50" />
     </>
   ),
-  4: (
+  4: (id) => (
     <>
-      <defs>{lin('p4', [['0', '#2d9fb8'], ['.62', '#bfe8e2'], ['1', '#fff3c9']])}</defs>
-      <rect width="800" height="500" fill="url(#p4)" />
+      <defs>{lin(id, [['0', '#2d9fb8'], ['.62', '#bfe8e2'], ['1', '#fff3c9']])}</defs>
+      <rect width="800" height="500" fill={`url(#${id})`} />
       <circle cx="128" cy="150" r="42" fill="#fff6d2" />
       <rect y="250" width="620" height="170" fill="#167d92" /><path d="M0 280H470M30 312H450M0 346H440" stroke="#48a9b8" strokeWidth="4" strokeDasharray="70 40" />
       <path d="M800 420V60L700 86 640 150 560 178 520 260 470 290 452 420Z" fill="#4e8f58" /><path d="M640 150 610 260 660 330 640 420H800V60L700 86Z" fill="#66a565" />
@@ -106,10 +107,10 @@ const ART: Record<DayNo, ReactNode> = {
       <Road edge="#4e8f58" />
     </>
   ),
-  5: (
+  5: (id) => (
     <>
-      <defs>{lin('p5', [['0', '#4b2a7b'], ['.45', '#e2557a'], ['.8', '#ffa94d'], ['1', '#ffd97a']])}</defs>
-      <rect width="800" height="500" fill="url(#p5)" />
+      <defs>{lin(id, [['0', '#4b2a7b'], ['.45', '#e2557a'], ['.8', '#ffa94d'], ['1', '#ffd97a']])}</defs>
+      <rect width="800" height="500" fill={`url(#${id})`} />
       <circle cx="250" cy="300" r="66" fill="#ffe9a8" /><rect y="304" width="800" height="112" fill="#7a3a86" />
       <path d="M190 322H310M170 344H330M200 366H300" stroke="#ffcf7a" strokeWidth="7" strokeLinecap="round" /><path d="M400 330H800M0 352H140M420 372H760" stroke="#96539c" strokeWidth="4" strokeDasharray="60 40" />
       <g stroke="#2a2147" fill="none">
@@ -125,10 +126,10 @@ const ART: Record<DayNo, ReactNode> = {
       <Road edge="#c97b45" />
     </>
   ),
-  6: (
+  6: (id) => (
     <>
-      <defs>{lin('p6', [['0', '#101a4a'], ['.5', '#53459b'], ['.82', '#e07a8b'], ['1', '#ffb987']])}</defs>
-      <rect width="800" height="500" fill="url(#p6)" />
+      <defs>{lin(id, [['0', '#101a4a'], ['.5', '#53459b'], ['.82', '#e07a8b'], ['1', '#ffb987']])}</defs>
+      <rect width="800" height="500" fill={`url(#${id})`} />
       <g fill="#fff">{Array.from({ length: 54 }, (_, i) => <circle key={i} cx={(i * 137.5) % 800} cy={(i * 61.8) % 230} r={i % 7 === 0 ? 2.8 : 1.4} opacity={0.5 + (i % 5) / 10} />)}</g>
       <path d="M640 82a34 34 0 1 0 30 50 28 28 0 0 1-30-50Z" fill="#fff1c9" />
       <path d="M0 330 120 288 240 316 380 270 520 312 660 282 800 322V420H0Z" fill="#7b4a86" />
@@ -139,10 +140,10 @@ const ART: Record<DayNo, ReactNode> = {
       <Road edge="#6b3a50" />
     </>
   ),
-  7: (
+  7: (id) => (
     <>
-      <defs>{lin('p7', [['0', '#1f8fd6'], ['.7', '#a8def2'], ['1', '#eafaf5']])}</defs>
-      <rect width="800" height="500" fill="url(#p7)" />
+      <defs>{lin(id, [['0', '#1f8fd6'], ['.7', '#a8def2'], ['1', '#eafaf5']])}</defs>
+      <rect width="800" height="500" fill={`url(#${id})`} />
       <circle cx="670" cy="96" r="46" fill="#ffe27a" /><g fill="#fff"><path d="M130 100c14-24 46-22 58-4 20-14 46-4 50 14H126ZM420 70c10-18 36-16 46-4 16-10 36-2 40 12H416Z" /></g>
       <g fill="#5c93b5"><path d="M330 310V190h40v120ZM376 310V150l24-16 24 16v160ZM430 310V206h36v104ZM472 310V168h42v142ZM520 310V196l20-22 20 22v114ZM566 310V226h44v84ZM616 310V206h30v104Z" /></g>
       <g fill="#a8d3e6">{[340, 386, 440, 482, 530, 576].map((x) => [0, 1, 2, 3].map((r) => <path key={`${x}${r}`} d={`M${x} ${222 + r * 20}h20v7h-20Z`} />))}</g>
@@ -160,16 +161,17 @@ const ALT: Record<DayNo, string> = {
   4: 'Bixby Bridge on the Big Sur coast', 5: 'Santa Monica pier at sunset', 6: 'Joshua trees under the stars', 7: 'San Diego bay with sailboats',
 }
 
-export const Postcard = ({ day, className = '' }: { day: DayNo; className?: string }) => (
-  <svg viewBox="0 0 800 500" preserveAspectRatio="xMidYMax slice" role="img" aria-label={ALT[day]} className={`postcard ${className}`}>{ART[day]}</svg>
-)
+export const Postcard = ({ day, className = '' }: { day: DayNo; className?: string }) => {
+  const uid = useId()
+  return <svg viewBox="0 0 800 500" preserveAspectRatio="xMidYMax slice" role="img" aria-label={ALT[day]} className={`postcard ${className}`}>{ART[day](`p${day}-${uid}`)}</svg>
+}
 
 /** The postcard uncovers one tile for every question answered, right or wrong. */
 export const HiddenPostcard = ({ day, shown, of, name }: { day: DayNo; shown: number; of: number; name?: string }) => {
   const cols = of === 36 ? 9 : 8
   return (
     <div className="hidden-card" role="img" aria-label={`Postcard, ${shown} of ${of} pieces uncovered`}>
-      <Postcard day={day} />
+      {shown > 0 && <Postcard day={day} />}
       <div className="tiles" style={{ gridTemplateColumns: `repeat(${cols}, 1fr)` }} aria-hidden="true">
         {Array.from({ length: of }, (_, i) => <i key={i} className={(i * 7) % of < shown ? 'off' : ''} />)}
       </div>

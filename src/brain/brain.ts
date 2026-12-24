@@ -18,7 +18,7 @@ export const SLIP: Record<Kind, number> = { mc: 0.1, verdict: 0.11, dial: 0.15, 
 const TRAP = 0.06
 const lucky = (kind: Kind, hard = false): number => GUESS[kind] - (hard ? TRAP : 0)
 /** In the real exam people are fresh and careful, so they slip less. */
-const EXAM_SLIP = 0.07
+export const EXAM_SLIP = 0.07
 /** How well one explanation sticks with most people, on a logit scale: about 8 in 10. */
 const STICK = 1.6
 /** Each earlier miss of the same thing takes this much off. */
@@ -219,9 +219,12 @@ export class Brain {
     this.loss = EXPERTS.map(() => 0)
     this.miss = EXPERTS.map(() => 0)
     this.bins = Array.from({ length: 5 }, () => ({ n: 0, p: 0, ok: 0 }))
-    this.regression = new Weights(Q_SIZE)
-    this.network = new Tracer(X_SIZE, Q_SIZE, HIDDEN, HEAD, starter ? undefined : seeded(11))
-    if (starter) { this.regression.w.set(starter.regression); this.network.p.w.set(starter.network) } else { this.regression.w[0] = 3; this.network.p.w[this.network.p.w.length - Q_SIZE] = 3 }
+    this.regression = new Weights(lite ? 0 : Q_SIZE)
+    this.network = new Tracer(lite ? 0 : X_SIZE, lite ? 0 : Q_SIZE, lite ? 0 : HIDDEN, lite ? 0 : HEAD, lite || starter ? undefined : seeded(11))
+    if (!lite) {
+      if (starter) { this.regression.w.set(starter.regression); this.network.p.w.set(starter.network) }
+      else { this.regression.w[0] = 3; this.network.p.w[this.network.p.w.length - Q_SIZE] = 3 }
+    }
     this.anchor = { regression: this.regression.w.slice(), network: this.network.p.w.slice() }
     this.h = this.network.start()
   }

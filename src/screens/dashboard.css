@@ -9,8 +9,9 @@
 .dashboard .hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .dashboard .paused { max-width: none; margin-top: 12px; padding: 13px 16px 11px; border-radius: 12px; background: var(--tint); font-weight: 700; }
 .dashboard .live { display: flex; gap: 10px; align-items: flex-start; color: var(--muted); font-size: var(--sm); }
-.live i { flex: none; width: 12px; height: 12px; margin-top: 4px; border-radius: 50%; background: var(--accent); animation: beat 2.4s var(--ease) infinite; }
-@keyframes beat { 0% { box-shadow: 0 0 0 0 #00735573; } 70%, 100% { box-shadow: 0 0 0 9px #00735500; } }
+.live i { position: relative; flex: none; width: 12px; height: 12px; margin-top: 4px; border-radius: 50%; background: var(--accent); }
+.live i::after { content: ''; position: absolute; inset: 0; border-radius: 50%; background: var(--accent); opacity: 0; pointer-events: none; animation: beat 2.4s var(--ease) infinite; }
+@keyframes beat { 0% { transform: scale(1); opacity: 0.45; } 70%, 100% { transform: scale(2.5); opacity: 0; } }
 
 /* The instrument cluster */
 .dashboard section:has(.cluster), .dashboard section.cluster { margin-top: 20px; }

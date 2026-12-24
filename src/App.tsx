@@ -16,32 +16,46 @@ import type { How } from './lib/signals'
 import { setSound } from './lib/sound'
 import { useBank } from './lib/useBank'
 import { pathOf, usePageView } from './lib/views'
-import { Activity } from './screens/Activity'
-import { Drill } from './screens/Drill'
-import { Exam } from './screens/Exam'
 import { Home } from './screens/Home'
-import { Lesson } from './screens/Lesson'
 import { Login } from './screens/Login'
-import { Notebook } from './screens/Notebook'
-import { Numbers } from './screens/Numbers'
-import { Quiz } from './screens/Quiz'
-import { Result } from './screens/Result'
-import { Rules } from './screens/Rules'
-import { Settings } from './screens/Settings'
-import { Topics } from './screens/Topics'
 import { Ask } from './ui/Ask'
 import type { AskProps } from './ui/Ask'
 import { Loading } from './ui/bits'
 import { NotLoaded, Safe } from './ui/Safe'
 import { SiteBar } from './ui/SiteBar'
 
-/* The instructor's screens bring the learner models with them, so they load on their own. */
+/* Home and Login stay in the entry chunk (Home is also Safe's offline fallback). Every other screen loads on demand. */
 const loadDrive = () => import('./screens/Drive')
 const loadDashboard = () => import('./screens/Dashboard')
 /** Marks a file that did not arrive for a learner who opened the screen, so the page can load itself again. */
 const opened = <T,>(file: Promise<T>): Promise<T> => file.catch((e) => { throw new NotLoaded(String(e)) })
+const Activity = lazy(() => opened(import('./screens/Activity')).then((m) => ({ default: m.Activity })))
+const Drill = lazy(() => opened(import('./screens/Drill')).then((m) => ({ default: m.Drill })))
+const Exam = lazy(() => opened(import('./screens/Exam')).then((m) => ({ default: m.Exam })))
+const Lesson = lazy(() => opened(import('./screens/Lesson')).then((m) => ({ default: m.Lesson })))
+const Notebook = lazy(() => opened(import('./screens/Notebook')).then((m) => ({ default: m.Notebook })))
+const Numbers = lazy(() => opened(import('./screens/Numbers')).then((m) => ({ default: m.Numbers })))
+const Quiz = lazy(() => opened(import('./screens/Quiz')).then((m) => ({ default: m.Quiz })))
+const Result = lazy(() => opened(import('./screens/Result')).then((m) => ({ default: m.Result })))
+const Rules = lazy(() => opened(import('./screens/Rules')).then((m) => ({ default: m.Rules })))
+const Settings = lazy(() => opened(import('./screens/Settings')).then((m) => ({ default: m.Settings })))
+const Topics = lazy(() => opened(import('./screens/Topics')).then((m) => ({ default: m.Topics })))
 const Drive = lazy(() => opened(loadDrive()).then((m) => ({ default: m.Drive })))
 const Dashboard = lazy(() => opened(loadDashboard()).then((m) => ({ default: m.Dashboard })))
+
+/** Moves keyboard focus to the new screen's heading after route transitions, without disturbing screen-managed focus. */
+const RouteFocus = ({ active }: { active: boolean }) => {
+  useEffect(() => {
+    if (!active || document.querySelector('dialog[open]')) return
+    const main = document.querySelector('main')
+    const focused = document.activeElement
+    if (!main || (focused && focused !== document.body && main.contains(focused))) return
+    const target = main.querySelector<HTMLElement>('h1') ?? main
+    if (target.tabIndex < 0 && !target.hasAttribute('tabindex')) target.tabIndex = -1
+    target.focus({ preventScroll: true })
+  }, [active])
+  return null
+}
 
 const SITE = 'Permit Road Trip'
 const TITLES: Record<Route, string> = {
@@ -87,9 +101,22 @@ const Trip = ({ user, onSignedOut }: { user: Account; onSignedOut: (message?: st
   /* A few entries in the activity log also tell the instructor something about the last answer. */
   const track = useCallback<Track>((type, data) => { if (type === 'replayed') core.noticed('replays'); else if (type === 'handbook_opened') core.noticed('handbook'); else if (type === 'card_read' || type === 'rule_opened') core.read(String(data?.rule)); log(type, data) }, [core, log])
   /* Once things are quiet, fetch the instructor's screens, so they open at once and also without a connection. */
-  useEffect(() => { const t = setTimeout(() => { loadDrive().catch(() => {}); loadDashboard().catch(() => {}) }, 2500); return () => clearTimeout(t) }, [])
+  useEffect(() => {
+    const conn = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection
+    if (conn?.saveData) return
+    let idleId = 0
+    const prefetch = () => { loadDrive().catch(() => {}); loadDashboard().catch(() => {}) }
+    const t = setTimeout(() => {
+      if ('requestIdleCallback' in window) idleId = requestIdleCallback(prefetch, { timeout: 2000 })
+      else prefetch()
+    }, 2500)
+    return () => { clearTimeout(t); if (idleId && 'cancelIdleCallback' in window) cancelIdleCallback(idleId) }
+  }, [])
   const [last, setLast] = useState<Session>()
   const [round, setRound] = useState(0)
+  const initialPlace = useRef(`${route}/${part}`)
+  const moved = useRef(false)
+  if (`${route}/${part}` !== initialPlace.current) moved.current = true
 
   useEffect(() => setSound(state.sound), [state.sound])
   const logged = useRef('')
@@ -148,7 +175,7 @@ const Trip = ({ user, onSignedOut }: { user: Account; onSignedOut: (message?: st
   usePageView(lost || state.signals === 'off' ? undefined : pathOf(route, part, bank?.topics))
 
   const pick = useMemo(() => (id: string) => pickQuestion(state, id, 'coach'), [state])
-  const waiting = lessonQueue(state, today, true)
+  const waiting = useMemo(() => lessonQueue(state, today, true), [state, today])
   const logAnswer = (q: Question, ok: boolean, given: string, ms: number, where: string, how: How, pick?: Pick) => {
     /* While measuring is paused, the time stays out of the log too. `signal` tells the server that this answer also comes as a signal. */
     track('answer', { q: q.id, rule: q.concept, ok, given, where, signal: true, ...(state.signals === 'off' ? {} : { ms }) })
@@ -205,6 +232,7 @@ const Trip = ({ user, onSignedOut }: { user: Account; onSignedOut: (message?: st
       case 'dashboard': return (
         <Dashboard instructor={ins} bank={bank} bankError={bankError} onRetry={retryBank} state={state} today={today} onDrive={() => go('drive')} onHome={home}
           onPause={(off) => { patch({ signals: off ? 'off' : undefined, signalsAt: new Date().toISOString() }); track(off ? 'signals_off' : 'signals_on') }}
+          onBeforeDownload={() => core.finish()}
           onErase={() => core.forget()} />
       )
       case 'topics': return (
@@ -229,10 +257,12 @@ const Trip = ({ user, onSignedOut }: { user: Account; onSignedOut: (message?: st
   return (
     <TrackContext.Provider value={track}><AnsweredContext.Provider value={core.moveOn}>
       {!BUSY.includes(route) && <SiteBar route={route} username={user.username} sound={state.sound} leaving={leaving} onSound={() => set('sound', state.sound ? 'off' : 'on', { sound: !state.sound })} onTheme={(t) => set('theme', t)} onSettings={() => setSettings(true)} onLogout={() => void logoutNow()} />}
-      <Safe key={`${route}/${part}`} onHome={() => exit()}><Suspense fallback={<Loading />}>{screen()}</Suspense></Safe>
+      <Safe key={`${route}/${part}`} onHome={() => exit()}><Suspense fallback={<Loading />}>{screen()}<RouteFocus active={moved.current} /></Suspense></Safe>
       {settings && (
-        <Settings state={state} user={user} status={status} today={today} patch={patch} onLogout={logout} onDeleted={() => { forgetDevice(user.id); onSignedOut('Your account is deleted.') }} onActivity={() => go('activity')} onClose={() => setSettings(false)}
-          reset={() => { setState((s) => ({ ...freshState(), epoch: (s.epoch ?? 0) + 1, met: s.met, signals: s.signals, signalsAt: s.signalsAt })); setLast(undefined); track('progress_reset') }} />
+        <Suspense fallback={null}>
+          <Settings state={state} user={user} status={status} today={today} patch={patch} onLogout={logout} onDeleted={() => { forgetDevice(user.id); onSignedOut('Your account is deleted.') }} onActivity={() => go('activity')} onClose={() => setSettings(false)}
+            reset={() => { setState((s) => ({ ...freshState(), epoch: (s.epoch ?? 0) + 1, met: s.met, signals: s.signals, signalsAt: s.signalsAt })); setLast(undefined); track('progress_reset') }} />
+        </Suspense>
       )}
       {ask && <Ask {...ask} onClose={() => setAsk(undefined)} />}
     </AnsweredContext.Provider></TrackContext.Provider>

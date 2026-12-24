@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { BANK } from '../bank/index.ts'
-import { ApiError } from '../src/lib/account'
+import { ApiError, drainSync, dropQueueCache, readQueue, write } from '../src/lib/account'
 import { indexBank } from '../src/lib/bank'
 import { QUESTION } from '../src/data'
 import { freshState } from '../src/lib/engine'
@@ -528,5 +528,62 @@ describe('small things', () => {
     const { q, fact } = bank.question.get('stop.1')!
     const s = factMark(factMark(freshState(), fact, q, false, '2026-12-22'), fact, q, true, '2026-12-23')
     expect(s.bank![fact.id]).toEqual({ n: 2, r: 1, ok: true, on: '2026-12-23', q: q.id })
+  })
+  it('stops retrying finish() after one failed attempt offline, and drains multi-batch queues cleanly', async () => {
+    let calls = 0
+    await drainSync(() => false, () => 5, async () => { calls++; return false }, 1)
+    expect(calls).toBe(1)
+
+    let left = 5
+    let okCalls = 0
+    await drainSync(() => false, () => left, async () => { okCalls++; left = Math.max(0, left - 2); return true }, 1)
+    expect(left).toBe(0)
+    expect(okCalls).toBe(3)
+  })
+  it('caches the event queue in memory and invalidates on dropQueueCache or write(k, null)', () => {
+    const key = 'trip:u-cache:events'
+    const sample = [{ id: 'e1', at: '2026-12-22T10:00:00.000Z', type: 'open', data: {} }]
+    write(key, JSON.stringify(sample))
+    dropQueueCache(key)
+    const first = readQueue(key)
+    expect(first).toEqual(sample)
+    expect(readQueue(key)).toBe(first)
+    write(key, JSON.stringify([...sample, { id: 'e2', at: '2026-12-22T10:01:00.000Z', type: 'tap', data: {} }]))
+    expect(readQueue(key)).toBe(first)
+    dropQueueCache(key)
+    expect(readQueue(key)).toHaveLength(2)
+    write(key, null)
+    expect(readQueue(key)).toEqual([])
+    dropQueueCache(key)
+  })
+  it('computes forecast lazily on demand instead of synchronously on every answer', async () => {
+    const server = new Server(), phone = new Phone(server).open()
+    await run(phone.core.start(bank))
+    const spy = vi.spyOn(phone.core.mind!.brain, 'exam')
+    for (let i = 0; i < 4; i++) drive(phone)
+    expect(spy).not.toHaveBeenCalled()
+    const first = phone.core.forecast
+    expect(first).toBeTruthy()
+    expect(spy).toHaveBeenCalledTimes(1)
+    expect(phone.core.forecast).toBe(first)
+    expect(spy).toHaveBeenCalledTimes(1)
+    drive(phone)
+    expect(spy).toHaveBeenCalledTimes(1)
+    const second = phone.core.forecast
+    expect(second).not.toBe(first)
+    expect(spy).toHaveBeenCalledTimes(2)
+  })
+  it('saves the first model snapshot after 10 answers and every 25 answers thereafter', async () => {
+    const server = new Server(), phone = new Phone(server).open()
+    await run(phone.core.start(bank))
+    for (let i = 0; i < 10; i++) drive(phone)
+    await wait(4000)
+    expect(server.model?.answers).toBe(10)
+    for (let i = 0; i < 20; i++) drive(phone)
+    await wait(4000)
+    expect(server.model?.answers).toBe(10)
+    for (let i = 0; i < 5; i++) drive(phone)
+    await wait(4000)
+    expect(server.model?.answers).toBe(35)
   })
 })

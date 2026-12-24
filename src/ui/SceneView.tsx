@@ -29,12 +29,17 @@ const useParade = (ids: string[], play: boolean, playKey = 0, paths: Record<stri
   const key = ids.join()
   useEffect(() => {
     const names = key.split(',').filter(Boolean)
-    const place = (id: string, t: number) => {
-      const g = refs.current[id]
-      if (!g || !paths[id]) return
+    const tracks = new Map<string, { path: SVGPathElement; len: number }>()
+    for (const id of names) {
+      if (!paths[id]) continue
       const p = document.createElementNS('http://www.w3.org/2000/svg', 'path')
       p.setAttribute('d', paths[id])
-      const len = p.getTotalLength()
+      tracks.set(id, { path: p, len: p.getTotalLength() })
+    }
+    const place = (id: string, t: number) => {
+      const g = refs.current[id], track = tracks.get(id)
+      if (!g || !track) return
+      const { path: p, len } = track
       const a = p.getPointAtLength(Math.min(len, t * len))
       const b = p.getPointAtLength(Math.min(len, t * len + 1))
       const c = p.getPointAtLength(Math.max(0, t * len - 1))

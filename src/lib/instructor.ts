@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useReducer, useState } from 'react'
 import type { Fact } from '../../bank/types.ts'
-import type { Answer, Kind, Step } from '../brain/brain'
+import type { Answer, Forecast, Kind, Step } from '../brain/brain'
+export type { Forecast }
 import type { Decision, Move } from '../brain/coach'
 import type { Mind } from '../brain/mind'
 import { CONCEPT, QUESTION } from '../data'
@@ -26,11 +27,12 @@ export interface Instructor {
   test: number
   /** The learner turned off everything except right and wrong. */
   paused: boolean
+  /** The exam forecast for test day, computed lazily when read. */
+  forecast?: Forecast
 }
 /** What the coach chose to ask next. */
 export interface Pick { d: Decision; move: Move; q: Question; /** Missing for a handbook rule that the 20 tests skip. */ fact?: Fact; taught: boolean }
 export interface Answered { q: Question; ok: boolean; given: string; ms: number; where: string; how: How; pick?: Pick }
-export interface Forecast { pass: number; low: number; high: number; score: number }
 interface OldAnswer { at: string; q: string; rule: string; ok: boolean; ms?: number; where?: string }
 /** A mind and exactly what is in it: from each visit every answer up to that number, of one era, given after the last erase. */
 interface Held {
@@ -53,8 +55,12 @@ type Ware = typeof import('./brainware')
 
 const RECENT = 60
 const SEND = 100
-/** Answers between two copies of the model on the server. */
-const MODEL_EVERY = 10
+/** Cap leaving batches so concurrent sync + learn stay well inside the browser's 64 KiB keepalive budget. */
+const LEAVING_ROWS = 15
+const LEARN_KEEPALIVE_MAX = 24_000
+/** First server model snapshot happens after 10 answers, then every 25 answers thereafter. */
+const FIRST_MODEL = 10
+const MODEL_EVERY = 25
 /** Waiting answers this browser holds on to when it is offline for long. */
 const MAX_WAITING = 1500
 const HOUR = 3_600_000
@@ -93,13 +99,13 @@ export interface World {
   names: (start: string) => string[]
   now: () => number
   /** Runs work when nothing else is going on. */
-  idle: (f: () => void) => void
+  idle: (f: (deadline?: IdleDeadline) => void) => void
   screen: () => Signal['screen']
   load: () => Promise<Ware>
 }
 const browser: World = {
   send: api, get: read, set: write, names, now: () => Date.now(), screen: screenKind, load: () => import('./brainware'),
-  idle: (f) => { if ('requestIdleCallback' in globalThis) requestIdleCallback(f, { timeout: 600 }); else setTimeout(f, 50) },
+  idle: (f) => { if ('requestIdleCallback' in globalThis) requestIdleCallback((d) => f(d), { timeout: 600 }); else setTimeout(() => f(), 50) },
 }
 
 /**
@@ -114,8 +120,6 @@ const browser: World = {
 export class Core {
   recent: Signal[] = []
   error?: string
-  /** The exam forecast for test day. */
-  forecast?: Forecast
   /** When an answer last came in, from here or from another device. */
   heard = 0
   readonly visit: string = crypto.randomUUID()
@@ -123,8 +127,13 @@ export class Core {
   private world: World
   private changed: () => void
   private ware?: Ware
+  private loadingWare?: Promise<Ware>
   private bank?: Loaded
   private held?: Held
+  private _forecast?: Forecast
+  private forecastDirty = true
+  private lineDirty = false
+  private lineAt = 0
   private era = 0
   private testAt = 0
   private paused = false
@@ -157,13 +166,22 @@ export class Core {
   constructor(user: string, changed: () => void, world: World = browser) { this.k = keys(user); this.changed = changed; this.world = world }
 
   get mind(): Mind | undefined { return this.held?.mind }
+  /** The exam forecast for test day, computed lazily when read. */
+  get forecast(): Forecast | undefined {
+    if (!this.mind) return undefined
+    if (this.forecastDirty || !this._forecast) {
+      this._forecast = this.mind.brain.exam(this.test, EXAM_PASS)
+      this.forecastDirty = false
+    }
+    return this._forecast
+  }
   /** The moment to be ready for. Never less than two hours away, so planning still makes sense on the day itself. */
   get test(): number { return Math.max(this.testAt, this.world.now() + 2 * HOUR) }
 
   setContext(era: number, testAt: number, paused: boolean) {
     const moved = this.testAt !== testAt
     this.paused = paused; this.testAt = testAt
-    if (era !== this.era) { this.era = era; this.renew() } else if (moved) this.foresee()
+    if (era !== this.era) { this.era = era; this.renew() } else if (moved) this.dirtyForecast()
   }
 
   /* ---------- What still counts ---------- */
@@ -196,18 +214,24 @@ export class Core {
     const held: Held = this.held = { era: this.era, since: this.since ?? null, seen: {}, whole: true, sent: 0, mind: this.ware.newMind(this.bank) }
     for (const r of this.mine) if (r.epoch === held.era) this.absorb(r, held)
     if (this.made) held.seen[this.visit] = this.made
-    this.foresee(); this.unsaved = true; this.keep(); this.changed()
+    this.dirtyForecast(); this.lineDirty = false; this.unsaved = true; this.keep(); this.changed()
     this.soon(200, true)
   }
 
   /* ---------- Loading ---------- */
+
+  /** Preloads the brainware chunk in parallel with fetching the question bank. */
+  warm() {
+    if (this.ware || this.loadingWare || this.ended) return
+    this.loadingWare = this.world.load().then((w) => { this.ware = w; return w }, (e) => { this.loadingWare = undefined; throw e })
+  }
 
   async start(bank: Loaded): Promise<void> {
     this.want = bank
     if (this.starting || (this.held && this.bank?.version === bank.version)) return
     this.starting = true; this.error = undefined
     try {
-      const ware = (this.ware ??= await this.world.load())
+      const ware = (this.ware ??= await (this.loadingWare ?? this.world.load()))
       /* Done again when newer questions came in, or someone erased everything or started over in the meantime. */
       for (let ready = false, tries = 0; !ready && !this.ended; tries++) {
         if (tries > 5) throw new Error('never ready')
@@ -215,7 +239,7 @@ export class Core {
         if (this.held) { this.moveOn(); this.keep() }
         ready = await this.use(this.saved(ware, now) ?? await this.build(ware, now), now) && now === this.want
       }
-    } catch { this.error = 'Your instructor could not load. Check your connection and try again.' } finally { this.starting = false }
+    } catch { this.loadingWare = undefined; this.error = 'Your instructor could not load. Check your connection and try again.' } finally { this.starting = false }
     this.changed()
     if (this.held) this.soon(this.held.whole ? 200 : 50, true)
   }
@@ -252,7 +276,7 @@ export class Core {
     if (!this.current(held) || (this.held && this.open)) return false
     if (this.made) held.seen[this.visit] = this.made
     this.held = held; this.bank = bank
-    this.foresee(); this.catchUp(held.mind); this.keepSoon()
+    this.dirtyForecast(); this.catchUp(held.mind); this.keepSoon()
     return true
   }
   /**
@@ -331,7 +355,7 @@ export class Core {
     this.recent = [row, ...this.recent].slice(0, RECENT)
     this.open = { row, step, since: at, away: 0, pick: x.pick }
     this.heard = at
-    if (step) this.foresee()
+    if (step) this.dirtyForecast()
     this.put(row)
     /* A test shows no explanation, so there is nothing to wait for. */
     if (isTest(x.where)) this.moveOn()
@@ -345,7 +369,7 @@ export class Core {
     if (!o || o.row.guessed) return o?.step
     o.row.guessed = true
     const more = o.step && this.mind?.brain.amend({ guessed: true }, this.test)
-    if (more) { Object.assign(o.step!, more); this.grade(o.row, more); this.foresee() }
+    if (more) { Object.assign(o.step!, more); this.grade(o.row, more); this.dirtyForecast() }
     this.put(o.row)
     return o.step
   }
@@ -368,8 +392,21 @@ export class Core {
       const more = row.dwell !== undefined && mind.brain.amend({ dwell: row.dwell }, this.test)
       if (more) { Object.assign(step, more); this.grade(row, more) }
       if (pick) row.reward = round(mind.coach.reward(pick.d, step.gain, ((row.ms ?? 8000) + (row.dwell ?? 4000)) / 1000), 1000)
-      this.world.idle(() => { if (this.mind === mind) { mind.brain.train(); mind.coach.study(); this.keepSoon(); this.changed() } })
-      this.foresee(); this.mark(mind, this.world.now(), this.forecast)
+      this.dirtyForecast()
+      this.lineDirty = true
+      this.lineAt = this.world.now()
+      this.world.idle((deadline) => {
+        if (this.mind !== mind || this.ended) return
+        mind.brain.train()
+        const finishIdle = () => {
+          if (this.mind !== mind || this.ended) return
+          mind.coach.study()
+          if (this.lineDirty && mind.brain.n > 0) { this.lineDirty = false; this.mark(mind, this.lineAt, this.forecast) }
+          this.keepSoon(); this.changed()
+        }
+        if (!deadline || deadline.timeRemaining() < 6) this.world.idle(finishIdle)
+        else finishIdle()
+      })
     }
     this.put(row)
     if (this.missed) { this.missed = false; this.soon(50, true) }
@@ -390,7 +427,7 @@ export class Core {
   /** The learner ended the drive. */
   stopped = () => { this.moveOn(); this.mind?.coach.stop() }
 
-  private foresee() { if (this.mind) this.forecast = this.mind.brain.exam(this.test, EXAM_PASS) }
+  private dirtyForecast() { this.forecastDirty = true }
   /** Adds a point to the progress line. */
   private mark(mind: Mind, at: number, f: Forecast = mind.brain.exam(this.test, EXAM_PASS, 8)) {
     const n = mind.brain.n
@@ -443,6 +480,7 @@ export class Core {
     clearTimeout(this.keeper)
     const { held, ware } = this
     if (!held || !ware || !this.unsaved || this.ended) return
+    if (this.lineDirty && held.mind.brain.n > 0) { this.lineDirty = false; this.mark(held.mind, this.lineAt || held.mind.brain.sitting.last || this.world.now(), this.forecast) }
     this.unsaved = false
     this.world.set(this.k.mind, JSON.stringify({ ...held, mind: ware.saveMind(held.mind), recent: this.recent, cards: this.cards, behind: this.behind } satisfies Kept))
   }
@@ -463,15 +501,15 @@ export class Core {
     const { held, ware, bank } = this, epoch = this.era, since = this.since ?? null, now = this.world.now()
     /* Another tab that is still open sends its own answers. After a while it probably is not. */
     const others = why === 'leaving' ? [] : this.left().filter((r) => why === 'out' || now - Date.parse(r.at) > 30_000)
-    const rows = [...this.waiting.values(), ...others].slice(0, why === 'leaving' ? 40 : SEND)
-    const n = held?.mind.brain.n ?? 0, due = !why && !!held?.whole && Math.abs(n - held.sent) >= MODEL_EVERY
+    const rows = [...this.waiting.values(), ...others].slice(0, why === 'leaving' ? LEAVING_ROWS : SEND)
+    const n = held?.mind.brain.n ?? 0, due = !why && !!held?.whole && Math.abs(n - held.sent) >= (held.sent === 0 ? FIRST_MODEL : MODEL_EVERY)
     if (!rows.length && !due && (why || this.pulledAt)) return
     const seen = held ? { ...held.seen } : null
     const body = { epoch, since, signals: rows, seen, ...(due ? { model: { version: ware!.MIND_VERSION, answers: n, seen, data: ware!.saveMind(held.mind) } } : {}) }
     this.busy++
     let again: number | undefined
     try {
-      const r = await this.world.send<Reply>('learn', body, why === 'leaving' && JSON.stringify(body).length < 55_000)
+      const r = await this.world.send<Reply>('learn', body, why === 'leaving' ? LEARN_KEEPALIVE_MAX : false)
       if (this.ended) return
       const news = this.hear(r, now)
       /* The server knows of an erase that this request did not, so it saved nothing. What still counts goes again. */
@@ -504,7 +542,7 @@ export class Core {
       if (r.visit === this.visit || r.seq <= (held.seen[r.visit] ?? 0)) continue
       this.absorb(r, held); this.list([r]); n++
     }
-    if (n) { this.heard = this.world.now(); this.foresee(); this.catchUp(held.mind); this.keepSoon(); this.changed() }
+    if (n) { this.heard = this.world.now(); this.dirtyForecast(); this.catchUp(held.mind); this.keepSoon(); this.changed() }
     return all
   }
   /** Sends what is left in this browser, before logging out. True when the server has all of it. */
@@ -543,12 +581,12 @@ export class Core {
 }
 
 /** While a screen shows live numbers, looks for answers from the learner's other devices. Stops when nothing has happened for ten minutes. */
-const WATCH = 10_000, QUIET = 10 * 60_000
+const WATCH = 15_000, POLL_TICK = 5_000, QUIET = 10 * 60_000
 export const useLiveFollow = (core: Core, on: boolean) => useEffect(() => {
   if (!on) return
   let touched = Date.now()
   const touch = () => { if (Date.now() - touched > QUIET) core.pull(0); touched = Date.now() }
-  const t = setInterval(() => { if (document.visibilityState === 'visible' && Date.now() - Math.max(touched, core.heard) < QUIET) core.pull(WATCH - 500) }, WATCH)
+  const t = setInterval(() => { if (document.visibilityState === 'visible' && Date.now() - Math.max(touched, core.heard) < QUIET) core.pull(WATCH) }, POLL_TICK)
   addEventListener('pointerdown', touch); addEventListener('keydown', touch); addEventListener('scroll', touch, { passive: true })
   return () => { clearInterval(t); removeEventListener('pointerdown', touch); removeEventListener('keydown', touch); removeEventListener('scroll', touch) }
 }, [core, on])
@@ -560,7 +598,7 @@ export const factMark = (s: State, f: Fact, q: Question, ok: boolean, today: str
 }
 
 /** The instructor for the signed-in learner. */
-export const useInstructor = (user: Account, state: State, today: string, bank?: Loaded): Instructor & { core: Core; forecast?: Forecast } => {
+export const useInstructor = (user: Account, state: State, today: string, bank?: Loaded): Instructor & { core: Core } => {
   const [tick, bump] = useReducer((n: number) => n + 1, 0)
   const [core] = useState(() => new Core(user.id, bump))
   const era = eraOf(state), test = useMemo(() => testTime(state, today), [state.testDate, today]) // eslint-disable-line
@@ -569,11 +607,22 @@ export const useInstructor = (user: Account, state: State, today: string, bank?:
   useEffect(() => { if (bank) void core.start(bank) }, [core, bank])
   useEffect(() => {
     core.begin()
-    const seen = () => { if (document.visibilityState === 'hidden') { core.hide(); core.keep(); void core.flush('leaving') } else { core.show(); core.pull() } }
+    core.warm()
+    let leftAt = 0
+    const leave = () => {
+      const now = Date.now()
+      if (now - leftAt < 500) return
+      leftAt = now
+      core.hide(); core.keep(); void core.flush('leaving')
+    }
+    const seen = () => { if (document.visibilityState === 'hidden') leave(); else { core.show(); core.pull() } }
     const online = () => core.pull(0)
     const other = (e: StorageEvent) => { if (e.key?.startsWith(keys(user.id).signals) && e.newValue) core.adopt() }
-    document.addEventListener('visibilitychange', seen); addEventListener('online', online); addEventListener('storage', other)
-    return () => { document.removeEventListener('visibilitychange', seen); removeEventListener('online', online); removeEventListener('storage', other); core.end(read(keys(user.id).state) !== null) }
+    document.addEventListener('visibilitychange', seen); addEventListener('pagehide', leave); addEventListener('online', online); addEventListener('storage', other)
+    return () => { document.removeEventListener('visibilitychange', seen); removeEventListener('pagehide', leave); removeEventListener('online', online); removeEventListener('storage', other); core.end(read(keys(user.id).state) !== null) }
   }, [core, user.id])
-  return { mind: core.mind, tick, error: core.error, recent: core.recent, test: core.test, paused, core, forecast: core.forecast }
+  return {
+    mind: core.mind, tick, error: core.error, recent: core.recent, test: core.test, paused, core,
+    get forecast() { return core.forecast },
+  }
 }

@@ -1,14 +1,14 @@
-import { Brain, EXPERTS } from '../../brain/brain.ts'
+import { Brain, EXAM_SLIP, EXPERTS } from '../../brain/brain.ts'
 import type { Expert, Guess } from '../../brain/brain.ts'
 import { MOVES } from '../../brain/coach.ts'
 import type { Move } from '../../brain/coach.ts'
 import type { Course } from '../../brain/course.ts'
-import { likelyRange } from '../../brain/exam.ts'
+import { evenDraws, likelyRange } from '../../brain/exam.ts'
 import type { Habits, Tally } from '../../brain/habits.ts'
 import type { Mind, Point } from '../../brain/mind.ts'
 import { clamp, logit, sigmoid } from '../../brain/rand.ts'
 import { REPORT } from '../../brain/report.ts'
-import { EXAM_PASS } from '../../lib/engine.ts'
+import { EXAM_LEN, EXAM_PASS } from '../../lib/engine.ts'
 import type { HabitGroup } from './words.ts'
 
 /* Everything the dashboard says, worked out from the instructor's models. No drawing here, so it can be tested. */
@@ -40,9 +40,11 @@ const inTests = (c: Course): Set<number> => { let s = tested.get(c); if (!s) { s
 
 /** What the forecast would expect from this learner if they knew everything. A little under 36, because everybody slips now and then. */
 export const bestScore = ({ course, brain }: Mind): number => {
-  const b = new Brain(course, undefined, true)
-  b.ability = { mean: 40, v: 0 }; b.care = { ...brain.care }
-  return b.exam(0, EXAM_PASS).score
+  if (!course.tests.some((t) => t.length)) return 0
+  const draws = 40, dice = evenDraws(draws, 4 + course.topics.length)[2], sd = Math.sqrt(brain.care.v)
+  let sum = 0
+  for (let d = 0; d < draws; d++) sum += 1 - Math.min(0.3, EXAM_SLIP * Math.exp(brain.care.mean - brain.care.v / 2 + dice[d] * sd))
+  return (EXAM_LEN * sum) / draws
 }
 /** Points out of 36 that a test on that day would still lose on each thing. Together they are exactly what the expected score is missing. */
 export const openPoints = (m: Mind, test: number, score: number): number[] => {
@@ -53,8 +55,8 @@ export const openPoints = (m: Mind, test: number, score: number): number[] => {
 
 export interface NextStep { kind: 'fix' | 'refresh' | 'new'; count: number; /** Points on test day that are still open here. */ open: number; /** The topic with most of them. */ topic: number }
 /** What would help most: mistakes, things that will have faded by test day, or things not seen yet. */
-export const nextSteps = (m: Mind, test: number, score: number): NextStep[] => {
-  const open = openPoints(m, test, score), { course, brain } = m
+export const nextSteps = (m: Mind, test: number, score: number, open = openPoints(m, test, score)): NextStep[] => {
+  const { course, brain } = m
   const kinds: Record<NextStep['kind'], number[]> = { fix: [], refresh: [], new: [] }
   course.units.forEach((_, i) => {
     const t = brain.traces[i]
@@ -71,8 +73,8 @@ export const nextSteps = (m: Mind, test: number, score: number): NextStep[] => {
 
 export interface TopicRow { topic: number; open: number; seen: number; of: number }
 /** Topics by the points still to gain on test day, most first. */
-export const topicRows = (m: Mind, test: number, score: number): TopicRow[] => {
-  const open = openPoints(m, test, score), counts = inTests(m.course)
+export const topicRows = (m: Mind, test: number, score: number, open = openPoints(m, test, score)): TopicRow[] => {
+  const counts = inTests(m.course)
   const rows = m.course.topics.map((_, topic): TopicRow => ({ topic, open: 0, seen: 0, of: 0 }))
   m.course.units.forEach((u, i) => { if (!counts.has(i)) return; const r = rows[u.topic]; r.open += open[i]; r.of++; if (m.brain.traces[i]) r.seen++ })
   return rows.sort((a, b) => b.open - a.open)

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { PointerEvent, ReactNode } from 'react'
 import type { Point } from '../../brain/mind'
 import { EXAM_LEN, EXAM_PASS } from '../../lib/engine'
@@ -21,8 +21,21 @@ export const Numbers = ({ label = 'See the numbers', head, rows }: { label?: str
 const useScrub = (n: number, nearest: (x: number, width: number) => number) => {
   const [picked, setPicked] = useState<number>()
   const box = useRef<HTMLDivElement>(null)
+  const rect = useRef<DOMRect | null>(null)
   const at = picked === undefined || !n ? undefined : Math.min(picked, n - 1)
-  const move = (e: PointerEvent) => { const r = box.current!.getBoundingClientRect(); setPicked(clamp(nearest(e.clientX - r.left, r.width), 0, n - 1)) }
+  const measure = () => { rect.current = box.current?.getBoundingClientRect() ?? null }
+  const pickAt = (e: PointerEvent, fresh = false) => {
+    if (fresh || !rect.current) measure()
+    const r = rect.current
+    if (!r || !r.width) return
+    setPicked(clamp(nearest(e.clientX - r.left, r.width), 0, n - 1))
+  }
+  useEffect(() => {
+    const clear = () => { rect.current = null }
+    addEventListener('resize', clear)
+    addEventListener('scroll', clear, { passive: true })
+    return () => { removeEventListener('resize', clear); removeEventListener('scroll', clear) }
+  }, [])
   /* After a tap the note stays, until something else is tapped. */
   useEffect(() => {
     if (picked === undefined) return
@@ -32,7 +45,12 @@ const useScrub = (n: number, nearest: (x: number, width: number) => number) => {
   }, [picked === undefined]) // eslint-disable-line
   return {
     at, box,
-    bind: { onPointerMove: move, onPointerDown: move, onPointerLeave: (e: PointerEvent) => { if (e.pointerType === 'mouse') setPicked(undefined) } },
+    bind: {
+      onPointerEnter: measure,
+      onPointerDown: (e: PointerEvent) => pickAt(e, true),
+      onPointerMove: (e: PointerEvent) => pickAt(e, false),
+      onPointerLeave: (e: PointerEvent) => { rect.current = null; if (e.pointerType === 'mouse') setPicked(undefined) },
+    },
     keys: (label: string, say: (i: number) => string) => (
       <input type="range" className="keys" min={0} max={Math.max(0, n - 1)} step={1} value={at ?? n - 1} aria-label={label} aria-valuetext={say(at ?? n - 1)}
         onFocus={() => setPicked((p) => p ?? n - 1)} onBlur={() => setPicked(undefined)} onChange={(e) => setPicked(Number(e.target.value))} />
@@ -68,8 +86,11 @@ export const Speedo = ({ value, low = 0, high = 0 }: { value?: number; low?: num
 
 const H = 196
 const PAD = { top: 12, right: 54, bottom: 30, left: 48 }
-const dayName = (at: number, now: number) => { const d = new Date(at); return now - at < 6 * 86_400_000 ? d.toLocaleDateString('en-US', { weekday: 'short' }) : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) }
-const moment = (at: number) => new Date(at).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' })
+const DAY_SHORT = new Intl.DateTimeFormat('en-US', { weekday: 'short' })
+const MONTH_DAY = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' })
+const MOMENT_FMT = new Intl.DateTimeFormat('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' })
+const dayName = (at: number, now: number) => (now - at < 6 * 86_400_000 ? DAY_SHORT.format(at) : MONTH_DAY.format(at))
+const moment = (at: number) => MOMENT_FMT.format(at)
 
 export const PassLine = ({ line, now, when }: { line: Point[]; now: number; when: string }) => {
   const [ref, w] = useWidth()
@@ -78,20 +99,33 @@ export const PassLine = ({ line, now, when }: { line: Point[]; now: number; when
   const x = (p: Point) => PAD.left + ((p.n - first.n) / Math.max(1, last.n - first.n)) * plot
   const y = (p: number) => PAD.top + (1 - p) * tall
   const { at, box, bind, keys } = useScrub(line.length, (px) => { let best = 0; line.forEach((p, i) => { if (Math.abs(x(p) - px) < Math.abs(x(line[best]) - px)) best = i }); return best })
-  const path = (f: (p: Point) => number, of = line) => of.map((p, i) => `${i ? 'L' : 'M'}${x(p).toFixed(1)} ${y(f(p)).toFixed(1)}`).join('')
-  const days: { i: number; at: number }[] = []
-  for (const d of dayStarts(line)) if (!days.length || x(line[d.i]) - x(line[days[days.length - 1].i]) > 46) days.push(d)
+  const starts = useMemo(() => dayStarts(line), [line])
+  const nowHour = Math.floor(now / 3_600_000)
+  const geom = useMemo(() => {
+    if (!w) return null
+    const path = (f: (p: Point) => number, of = line) => of.map((p, i) => `${i ? 'L' : 'M'}${x(p).toFixed(1)} ${y(f(p)).toFixed(1)}`).join('')
+    const days: { i: number; x: number; label: string }[] = []
+    for (const d of starts) {
+      const dx = x(line[d.i])
+      if (!days.length || dx - days[days.length - 1].x > 46) days.push({ i: d.i, x: dx, label: dayName(d.at, now) })
+    }
+    return {
+      band: `${path((q) => q.high)}${path((q) => q.low, [...line].reverse()).replace('M', 'L')}Z`,
+      line: path((q) => q.pass),
+      days,
+    }
+  }, [line, starts, w, nowHour]) // eslint-disable-line
   const p = at === undefined ? undefined : line[at]
   return (
     <figure className="chart">
       <div ref={ref} className="plot-box">
         <div ref={box} className="plot" style={{ height: H }} {...bind}>
-          {w > 0 && (
+          {w > 0 && geom && (
             <svg width={w} height={H} aria-hidden="true">
               {[0, 0.5, 1].map((v) => <g key={v}><path d={`M${PAD.left} ${y(v)}H${w - PAD.right}`} className={v ? 'grid' : 'base'} /><text x={PAD.left - 8} y={y(v) + 5} textAnchor="end">{v * 100}%</text></g>)}
-              {days.map((d) => <text key={d.i} x={x(line[d.i])} y={H - 6} textAnchor="start">{dayName(d.at, now)}</text>)}
-              <path d={`${path((q) => q.high)}${path((q) => q.low, [...line].reverse()).replace('M', 'L')}Z`} className="band" />
-              <path d={path((q) => q.pass)} className="line" />
+              {geom.days.map((d) => <text key={d.i} x={d.x} y={H - 6} textAnchor="start">{d.label}</text>)}
+              <path d={geom.band} className="band" />
+              <path d={geom.line} className="line" />
               {p && <path d={`M${x(p)} ${PAD.top}V${H - PAD.bottom}`} className="cross" />}
               <circle cx={x(p ?? last)} cy={y((p ?? last).pass)} r="5" className="dot" />
               {!p && <text x={x(last) + 11} y={y(last.pass) + 5} className="end">{pct(last.pass)}</text>}

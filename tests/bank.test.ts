@@ -41,6 +41,21 @@ describe('questions from the 20 practice tests', () => {
     }
     for (const t of BANK.topics) expect(factsIn(BANK, t.id).length, t.id).toBeGreaterThanOrEqual(SHORT)
   })
+  it('pre-indexes topics and test counts without letting callers mutate the index', () => {
+    for (const t of BANK.topics) {
+      const indexed = factsIn(bank, t.id)
+      const raw = factsIn(BANK, t.id)
+      expect(indexed).toEqual(raw)
+      const firstId = indexed[0].id
+      indexed.reverse()
+      expect(factsIn(bank, t.id)[0].id).toBe(firstId)
+    }
+    for (const f of BANK.facts) {
+      const raw = new Set(f.from.map((x) => x.split('.')[0])).size
+      expect(bank.askedIn.get(f.id)).toBe(raw)
+      expect(testsAsking(f)).toBe(raw)
+    }
+  })
   it('have exactly one right answer', () => {
     for (const q of questions) {
       expect(answerText(q), q.id).toBeTruthy()

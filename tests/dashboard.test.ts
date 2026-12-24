@@ -2,7 +2,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { BANK } from '../bank/index.ts'
-import { DAY, EXPERTS } from '../src/brain/brain.ts'
+import { Brain, DAY, EXPERTS } from '../src/brain/brain.ts'
 import { MOVES } from '../src/brain/coach.ts'
 import { freshHabits } from '../src/brain/habits.ts'
 import type { Tally } from '../src/brain/habits.ts'
@@ -75,6 +75,24 @@ describe('where the points are', () => {
       expect(best).toBeLessThan(EXAM_LEN)
       expect(score + total(openPoints(m, test, score))).toBeCloseTo(best, 6)
     }
+  })
+  it('matches a full lite Brain exam bit-for-bit in bestScore across care values', () => {
+    for (const m of [newMind(demoBank), some.mind, many.mind]) {
+      for (const care of [m.brain.care, { mean: -1.5, v: 0.04 }, { mean: 0, v: 0.25 }, { mean: 1.5, v: 0.09 }]) {
+        const probe = newMind(demoBank)
+        probe.brain.care = care
+        const ref = new Brain(m.course, undefined, true)
+        ref.ability = { mean: 40, v: 0 }
+        ref.care = care
+        expect(Math.abs(bestScore(probe) - ref.exam(0, EXAM_PASS).score)).toBeLessThan(1e-12)
+      }
+    }
+  })
+  it('reuses precomputed openPoints identically in nextSteps and topicRows', () => {
+    const { score } = many.mind.brain.exam(test, EXAM_PASS)
+    const open = openPoints(many.mind, test, score)
+    expect(nextSteps(many.mind, test, score, open)).toEqual(nextSteps(many.mind, test, score))
+    expect(topicRows(many.mind, test, score, open)).toEqual(topicRows(many.mind, test, score))
   })
   it('sorts the next steps and topics by points', () => {
     const { score } = many.mind.brain.exam(test, EXAM_PASS), open = openPoints(many.mind, test, score), steps = nextSteps(many.mind, test, score), rows = topicRows(many.mind, test, score)

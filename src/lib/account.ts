@@ -17,15 +17,18 @@ let speaker: string | null = null
  * after someone else logs in in another tab, the server must not mix this page's answers into their account.
  */
 export const speakFor = (id: string | null) => { speaker = id }
+export const currentSpeaker = (): string | null => speaker
 /** A request that gets no answer for this long is given up, so the next one can go. */
 const PATIENCE = 20_000
 
-export const api = async <T,>(path: string, body?: unknown, keepalive = false): Promise<T> => {
+export const api = async <T,>(path: string, body?: unknown, keepalive: boolean | number = false): Promise<T> => {
   let res: Response
   /* Safari before version 16 has no such timer and just waits. */
   const who: Record<string, string> = speaker ? { 'x-user': speaker } : {}, signal = AbortSignal.timeout?.(PATIENCE)
+  const payload = body === undefined ? undefined : JSON.stringify(body)
+  const keep = typeof keepalive === 'number' ? payload !== undefined && payload.length < keepalive : keepalive
   try {
-    res = await fetch(`/api/${path}`, body === undefined ? { cache: 'no-store', headers: who, signal } : { method: 'POST', headers: { 'content-type': 'application/json', ...who }, body: JSON.stringify(body), keepalive, signal })
+    res = await fetch(`/api/${path}`, payload === undefined ? { cache: 'no-store', headers: who, signal } : { method: 'POST', headers: { 'content-type': 'application/json', ...who }, body: payload, keepalive: keep, signal })
   } catch (e) { throw new ApiError(0, (e as Error).name === 'TimeoutError' ? 'The site takes too long to answer. Try again in a minute.' : 'You seem to be offline. Check your connection and try again.') }
   const json = await res.json().catch(() => null) as Record<string, unknown> | null
   // Our own server always answers in JSON. Anything else came from Vercel in front of it, for example its bot check. That passes, so it counts as busy.
@@ -42,9 +45,16 @@ export const GUEST = 'dmv-road-trip'
 
 /** What the browser refused to store, because storage is off or full. It lasts for this visit, long enough to reach the server. */
 const memory = new Map<string, string>()
+interface Queued { id: string; at: string; type: string; data: Data }
+/** In-memory mirror of queued activity events, so `track()` never re-parses the whole queue on every tap. */
+const queueCache = new Map<string, Queued[]>()
+/** Tracks a recent `settle()` from `me`/login/signup so mounting `<Trip>` skips an immediate duplicate `GET /api/me`. */
+let settledUser: { id: string; at: number } | null = null
+
 export const read = (k: string): string | null => { const m = memory.get(k); if (m !== undefined) return m; try { return localStorage.getItem(k) } catch { return null } }
 export const write = (k: string, v: string | null) => {
   memory.delete(k)
+  if (v === null) queueCache.delete(k)
   try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v) } catch {
     if (v !== null) memory.set(k, v)
     /* An older version left behind would look like the latest one after a reload. */
@@ -74,7 +84,11 @@ export const remember = (a: Account | null) => write(WHO, a && JSON.stringify({ 
 /** Where the questions from the 20 tests are kept, so practice works offline. */
 export const BANK_KEY = 'trip:bank'
 /** After logging out nothing stays in this browser. */
-export const forgetDevice = (id: string) => { for (const k of [...names(`trip:${id}:`), BANK_KEY]) write(k, null); remember(null) }
+export const forgetDevice = (id: string) => {
+  if (settledUser?.id === id) settledUser = null
+  for (const k of [...names(`trip:${id}:`), BANK_KEY]) write(k, null)
+  remember(null)
+}
 
 export const guestProgress = (): State | null => {
   const s = parseState(read(GUEST))
@@ -94,6 +108,7 @@ export const settle = (a: SignedIn, extra?: State | null) => {
   write(k.rev, String(a.rev))
   write(k.dirty, extra || local ? '1' : null)
   remember(a.user)
+  settledUser = { id: a.user.id, at: Date.now() }
 }
 
 /* ---------- The activity log ---------- */
@@ -103,8 +118,29 @@ export type Track = (type: string, data?: Data) => void
 export const TrackContext = createContext<Track>(() => {})
 export const useTrack = (): Track => useContext(TrackContext)
 
-interface Queued { id: string; at: string; type: string; data: Data }
-const readQueue = (k: string): Queued[] => { try { const v = JSON.parse(read(k) ?? '[]'); return Array.isArray(v) ? v : [] } catch { return [] } }
+export const readQueue = (k: string): Queued[] => {
+  const cached = queueCache.get(k)
+  if (cached) return cached
+  let arr: Queued[] = []
+  try { const v = JSON.parse(read(k) ?? '[]'); if (Array.isArray(v)) arr = v } catch { arr = [] }
+  queueCache.set(k, arr)
+  return arr
+}
+const writeQueue = (k: string, rows: Queued[]) => { queueCache.set(k, rows); write(k, JSON.stringify(rows)) }
+export const dropQueueCache = (k?: string) => { if (k) queueCache.delete(k); else queueCache.clear() }
+
+/** Combined leaving budget stays under the browser's 64 KiB aggregate keepalive limit alongside instructor `learn` (24 KiB). */
+const SYNC_KEEPALIVE_MAX = 36_000
+const LEAVING_EVENTS = 30
+/** Drains pending sync work, stopping immediately if a flush makes no progress (offline or 5xx) instead of looping 20 retries. */
+export const drainSync = async (isBusy: () => boolean, pending: () => number, run: () => Promise<boolean>, pauseMs = 200): Promise<void> => {
+  for (let i = 0; i < 20 && (isBusy() || pending() > 0); i++) {
+    if (isBusy()) { await new Promise((r) => setTimeout(r, pauseMs)); continue }
+    const before = pending()
+    const ok = await run()
+    if (!ok && pending() >= before) break
+  }
+}
 
 /* ---------- Progress that follows the account ---------- */
 
@@ -128,10 +164,21 @@ export const useAccountState = (user: Account, onSignedOut: () => void) => {
   const [status, setStatus] = useState<SyncStatus>('saved')
   const latest = useRef(state)
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const queueTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const queueDirty = useRef(false)
   const busy = useRef(false)
   const lastPull = useRef(0)
+  const lastLeave = useRef(0)
   const out = useRef(onSignedOut)
   out.current = onSignedOut
+
+  const persistQueue = useCallback(() => {
+    clearTimeout(queueTimer.current)
+    if (!queueDirty.current) return
+    queueDirty.current = false
+    const cached = queueCache.get(k.events)
+    if (cached) write(k.events, JSON.stringify(cached))
+  }, [k.events])
 
   const adopt = useCallback((s: State, rev: number, dirty: boolean) => {
     latest.current = s
@@ -139,36 +186,43 @@ export const useAccountState = (user: Account, onSignedOut: () => void) => {
     set(s)
   }, [k.state, k.rev, k.dirty])
 
-  const flush = useCallback(async (leaving = false) => {
+  const flush = useCallback(async (leaving = false): Promise<boolean> => {
     clearTimeout(timer.current)
-    if (busy.current && !leaving) { timer.current = setTimeout(() => void flush(), 400); return }
-    const events = readQueue(k.events).slice(0, 150)
+    persistQueue()
+    if (busy.current && !leaving) { timer.current = setTimeout(() => void flush(), 400); return false }
+    const events = readQueue(k.events).slice(0, leaving ? LEAVING_EVENTS : 150)
     const dirty = !!read(k.dirty)
-    if (!dirty && !events.length) { setStatus('saved'); return }
+    if (!dirty && !events.length) { setStatus('saved'); return true }
     const sent = latest.current
     const body = { events, ...(dirty ? { rev: Number(read(k.rev) ?? 0), state: sent } : {}) }
     busy.current = true
-    let again: number | null = null
+    let again: number | null = null, ok = false
     const gone = new Set(events.map((e) => e.id))
-    const clearSent = () => write(k.events, JSON.stringify(readQueue(k.events).filter((e) => !gone.has(e.id))))
+    const clearSent = () => {
+      clearTimeout(queueTimer.current); queueDirty.current = false
+      writeQueue(k.events, readQueue(k.events).filter((e) => !gone.has(e.id)))
+    }
     try {
-      const r = await api<{ rev: number }>('sync', body, leaving && JSON.stringify(body).length < 55_000)
+      const r = await api<{ rev: number }>('sync', body, leaving ? SYNC_KEEPALIVE_MAX : false)
       clearSent()
       if (dirty) { write(k.rev, String(r.rev)); if (latest.current === sent) write(k.dirty, null) }
       setStatus('saved')
+      ok = true
       if (read(k.dirty) || readQueue(k.events).length) again = 300
     } catch (e) {
       const err = e as ApiError
-      if (err.status === 401) { out.current(); return }
+      if (err.status === 401) { out.current(); return false }
       if (err.status === 409) {
         clearSent()
         const theirs = parseState(err.body.state)
         adopt(theirs ? mergeStates(latest.current, theirs) : latest.current, Number(err.body.rev), true)
+        ok = true
         again = 50
       } else { setStatus(trouble(err)); again = err.status === 0 || err.status >= 429 ? 20_000 : 120_000 }
     } finally { busy.current = false }
     if (again !== null) timer.current = setTimeout(() => void flush(), again)
-  }, [adopt, k.dirty, k.events, k.rev])
+    return ok
+  }, [adopt, k.dirty, k.events, k.rev, persistQueue])
 
   const soon = useCallback((ms: number) => { clearTimeout(timer.current); timer.current = setTimeout(() => void flush(), ms) }, [flush])
 
@@ -181,11 +235,14 @@ export const useAccountState = (user: Account, onSignedOut: () => void) => {
   }, [k.state, k.dirty, soon])
 
   const track = useCallback<Track>((type, data = {}) => {
-    const all = readQueue(k.events)
-    all.push({ id: crypto.randomUUID(), at: new Date().toISOString(), type, data })
-    write(k.events, JSON.stringify(all.slice(-2000)))
+    const cur = readQueue(k.events)
+    const entry: Queued = { id: crypto.randomUUID(), at: new Date().toISOString(), type, data }
+    const next = cur.length >= 2000 ? [...cur.slice(-1999), entry] : [...cur, entry]
+    queueCache.set(k.events, next)
+    if (next.length <= 50) { clearTimeout(queueTimer.current); queueDirty.current = false; write(k.events, JSON.stringify(next)) }
+    else { queueDirty.current = true; clearTimeout(queueTimer.current); queueTimer.current = setTimeout(persistQueue, 150) }
     soon(1500)
-  }, [k.events, soon])
+  }, [k.events, persistQueue, soon])
 
   const pull = useCallback(async () => {
     lastPull.current = Date.now()
@@ -205,25 +262,57 @@ export const useAccountState = (user: Account, onSignedOut: () => void) => {
 
   useEffect(() => { speakFor(user.id); return () => speakFor(null) }, [user.id])
   useEffect(() => {
-    void pull()
-    const seen = () => { if (document.visibilityState === 'hidden') void flush(true); else if (Date.now() - lastPull.current > 20_000) void pull() }
+    if (settledUser && settledUser.id === user.id && Date.now() - settledUser.at < 4_000) {
+      settledUser = null
+      lastPull.current = Date.now()
+      if (read(k.dirty) || readQueue(k.events).length) soon(50)
+    } else void pull()
+    const leave = () => {
+      const now = Date.now()
+      if (now - lastLeave.current < 500) return
+      lastLeave.current = now
+      persistQueue()
+      void flush(true)
+    }
+    const seen = () => { if (document.visibilityState === 'hidden') leave(); else if (Date.now() - lastPull.current > 20_000) void pull() }
     const online = () => soon(50)
     const other = (e: StorageEvent) => {
       /* Another tab on the same account saved something. */
       if (e.key === k.state && e.newValue) { latest.current = saved(k.state); set(latest.current) }
+      if (e.key === k.events || e.key === null) queueCache.delete(k.events)
       /* Someone logged in or out in another tab. The server knows whether this one may go on. */
       if (e.key === WHO) void pull()
     }
-    document.addEventListener('visibilitychange', seen); addEventListener('online', online); addEventListener('storage', other)
-    return () => { clearTimeout(timer.current); document.removeEventListener('visibilitychange', seen); removeEventListener('online', online); removeEventListener('storage', other) }
-  }, [flush, k.state, pull, soon])
+    document.addEventListener('visibilitychange', seen); addEventListener('pagehide', leave); addEventListener('online', online); addEventListener('storage', other)
+    return () => {
+      persistQueue(); clearTimeout(timer.current); clearTimeout(queueTimer.current)
+      document.removeEventListener('visibilitychange', seen); removeEventListener('pagehide', leave); removeEventListener('online', online); removeEventListener('storage', other)
+    }
+  }, [flush, k.dirty, k.events, k.state, persistQueue, pull, soon, user.id])
 
   /** Sends everything now. Used before logging out. */
   const finish = useCallback(async () => {
-    for (let i = 0; i < 20 && (busy.current || read(k.dirty) || readQueue(k.events).length); i++) { if (busy.current) await new Promise((r) => setTimeout(r, 200)); else await flush() }
+    persistQueue()
+    await drainSync(() => busy.current, () => (read(k.dirty) ? 1 : 0) + readQueue(k.events).length, () => flush())
     clearTimeout(timer.current)
     return !read(k.dirty)
-  }, [flush, k.dirty, k.events])
+  }, [flush, k.dirty, k.events, persistQueue])
 
-  return { state, setState, track, status, finish }
+  /** Clears the activity log on the server and drops any unsent local log entries for this user. */
+  const clearLog = useCallback(async () => {
+    clearTimeout(timer.current); clearTimeout(queueTimer.current)
+    for (let i = 0; i < 25 && busy.current; i++) await new Promise((r) => setTimeout(r, 100))
+    try {
+      await api('clear-log', {})
+      queueDirty.current = false
+      writeQueue(k.events, [])
+    } catch (e) {
+      if (queueDirty.current) persistQueue()
+      throw e
+    } finally {
+      if (read(k.dirty)) soon(1200)
+    }
+  }, [k.dirty, k.events, persistQueue, soon])
+
+  return { state, setState, track, status, finish, clearLog }
 }
