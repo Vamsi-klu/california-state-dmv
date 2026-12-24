@@ -3,7 +3,9 @@ import type { ReactNode } from 'react'
 import { Loading } from './bits'
 
 /** The file of a screen did not arrive: the connection dropped, or a newer release no longer has it. */
-export class NotLoaded extends Error {}
+export class NotLoaded extends Error {
+  constructor(message: string, readonly reset?: () => void) { super(message) }
+}
 
 const LAST = 'trip:reloaded'
 /**
@@ -44,6 +46,7 @@ interface Props { children: ReactNode; /** Goes to the home page. It needs no fi
 export class Safe extends Component<Props, { lost?: { error: unknown } }> {
   state: { lost?: { error: unknown } } = {}
   static getDerivedStateFromError(error: unknown) { return { lost: { error } } }
+  componentDidCatch(error: unknown) { if (error instanceof NotLoaded) error.reset?.() }
   render() {
     const { lost } = this.state
     return lost ? <Lost error={lost.error} onHome={() => { this.props.onHome(); this.setState({ lost: undefined }) }} /> : this.props.children

@@ -8,6 +8,7 @@ import { EXAM_PASS, answerText } from '../lib/engine'
 import type { DayNo, State } from '../lib/engine'
 import type { How } from '../lib/signals'
 import { buzz, play } from '../lib/sound'
+import { usePageView } from '../lib/views'
 import { Back, Petals, SeeLink, StepBack } from '../ui/bits'
 import { VisualView } from '../ui/VisualView'
 import { Feedback } from '../ui/Feedback'
@@ -57,6 +58,7 @@ export const Drill = ({ bank, error, onRetry, state, onAnswer, onFinish, onStart
   const open = activeDone?.drill ?? drill
   const lost = !!bank && (!open || !playable(bank, open))
   useEffect(() => { if (lost) onTopics() }, [lost]) // eslint-disable-line
+  usePageView(!lost && !!bank && state.signals !== 'off' ? '/drill' : undefined)
   if (lost) return null
   if (!bank) return <NoBank error={error} onRetry={onRetry} onBack={onLeave} back="Topics" />
   if (activeDone) return <Score bank={bank} state={state} done={activeDone} onTopics={onTopics} onStart={(d) => { setDone(undefined); onStart(d); window.scrollTo(0, 0) }} />

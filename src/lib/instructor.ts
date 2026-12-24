@@ -491,7 +491,10 @@ export class Core {
 
   private soon(ms: number, pull = false) { if (pull) this.pulledAt = 0; clearTimeout(this.timer); if (!this.ended) this.timer = setTimeout(() => void this.flush(), ms) }
   /** Asks for news from other devices, at most every `every` ms. */
-  pull(every = 20_000) { if (this.world.now() - this.pulledAt >= every) this.soon(0, true) }
+  pull(every = 20_000) {
+    if (this.error && this.want && !this.starting) void this.start(this.want)
+    if (this.world.now() - this.pulledAt >= every) this.soon(0, true)
+  }
 
   /** `leaving` is when the page goes out of sight, `out` when the learner logs out: then answers of all tabs have to go. */
   async flush(why?: 'leaving' | 'out'): Promise<void> {

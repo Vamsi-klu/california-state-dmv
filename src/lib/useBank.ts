@@ -54,5 +54,11 @@ export const useBank = (): { bank?: Loaded; error?: string; retry: () => void } 
   const load = useCallback((force: boolean) => { setError(undefined); loadBank(force).then(setBank).catch((e: ApiError) => setError(e.message)) }, [])
   const retry = useCallback(() => load(true), [load])
   useEffect(() => load(false), [load])
+  useEffect(() => {
+    if (bank || !error) return
+    const on = () => load(false)
+    addEventListener('online', on)
+    return () => removeEventListener('online', on)
+  }, [bank, error, load])
   return { bank, error, retry }
 }

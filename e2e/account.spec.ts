@@ -116,6 +116,13 @@ test('the activity page lists what happened, with filters', async ({ page }) => 
   await expect(page.locator('.log li')).toContainText('Created your account')
   const file = await page.context().request.get('/api/download')
   expect((await file.text()).split('\r\n').filter((l) => l.includes(',answer,'))).toHaveLength(4)
+  await page.getByRole('button', { name: 'Delete log' }).click()
+  await page.getByRole('button', { name: 'Yes, delete log' }).click()
+  await expect(page.getByText('Your activity log is deleted.')).toBeVisible()
+  await expect(page.locator('.log li')).toHaveCount(0)
+  expect((await saved(page)).session?.idx).toBe(4)
+  const after = await page.context().request.get('/api/download')
+  expect((await after.text()).split('\r\n').filter((l) => l.includes(',answer,'))).toHaveLength(0)
 })
 
 test('an ended login keeps unsaved progress and picks it up again', async ({ page }) => {

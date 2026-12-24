@@ -1,4 +1,5 @@
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, use, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { ComponentType, ReactNode } from 'react'
 import { ApiError, TrackContext, api, forgetDevice, remember, remembered, settle, useAccountState } from './lib/account'
 import type { Account, SignedIn, Track } from './lib/account'
 import type { Question } from './data'
@@ -24,24 +25,51 @@ import { Loading } from './ui/bits'
 import { NotLoaded, Safe } from './ui/Safe'
 import { SiteBar } from './ui/SiteBar'
 
+type Preloadable<P extends object> = ((props: P) => ReactNode) & { preload: () => void }
+
+/**
+ * Lazy-loads a screen on demand, caching the resolved component so preloaded or repeat visits
+ * render synchronously (avoiding Suspense flash, offline missing-chunk errors, and reveal timers).
+ * On failure, keeps the rejected promise stable until Safe catches it, then clears it so retrying works.
+ */
+const screenOf = <P extends object>(load: () => Promise<ComponentType<P>>): Preloadable<P> => {
+  let Loaded: ComponentType<P> | null = null
+  let pending: Promise<ComponentType<P>> | null = null
+  const start = () => {
+    if (pending) return pending
+    const p: Promise<ComponentType<P>> = load().then(
+      (c) => { Loaded = c; if (pending === p) pending = null; return c },
+      (e) => { throw new NotLoaded(String(e), () => { if (pending === p) pending = null }) },
+    )
+    pending = p
+    return p
+  }
+  const View = (props: P) => {
+    if (Loaded) return <Loaded {...props} />
+    const Comp = use(start())
+    return <Comp {...props} />
+  }
+  View.preload = () => {
+    if (Loaded || pending || navigator.onLine === false) return
+    void load().then((c) => { Loaded = c }, () => {})
+  }
+  return View
+}
+
 /* Home and Login stay in the entry chunk (Home is also Safe's offline fallback). Every other screen loads on demand. */
-const loadDrive = () => import('./screens/Drive')
-const loadDashboard = () => import('./screens/Dashboard')
-/** Marks a file that did not arrive for a learner who opened the screen, so the page can load itself again. */
-const opened = <T,>(file: Promise<T>): Promise<T> => file.catch((e) => { throw new NotLoaded(String(e)) })
-const Activity = lazy(() => opened(import('./screens/Activity')).then((m) => ({ default: m.Activity })))
-const Drill = lazy(() => opened(import('./screens/Drill')).then((m) => ({ default: m.Drill })))
-const Exam = lazy(() => opened(import('./screens/Exam')).then((m) => ({ default: m.Exam })))
-const Lesson = lazy(() => opened(import('./screens/Lesson')).then((m) => ({ default: m.Lesson })))
-const Notebook = lazy(() => opened(import('./screens/Notebook')).then((m) => ({ default: m.Notebook })))
-const Numbers = lazy(() => opened(import('./screens/Numbers')).then((m) => ({ default: m.Numbers })))
-const Quiz = lazy(() => opened(import('./screens/Quiz')).then((m) => ({ default: m.Quiz })))
-const Result = lazy(() => opened(import('./screens/Result')).then((m) => ({ default: m.Result })))
-const Rules = lazy(() => opened(import('./screens/Rules')).then((m) => ({ default: m.Rules })))
-const Settings = lazy(() => opened(import('./screens/Settings')).then((m) => ({ default: m.Settings })))
-const Topics = lazy(() => opened(import('./screens/Topics')).then((m) => ({ default: m.Topics })))
-const Drive = lazy(() => opened(loadDrive()).then((m) => ({ default: m.Drive })))
-const Dashboard = lazy(() => opened(loadDashboard()).then((m) => ({ default: m.Dashboard })))
+const Activity = screenOf(() => import('./screens/Activity').then((m) => m.Activity))
+const Drill = screenOf(() => import('./screens/Drill').then((m) => m.Drill))
+const Exam = screenOf(() => import('./screens/Exam').then((m) => m.Exam))
+const Lesson = screenOf(() => import('./screens/Lesson').then((m) => m.Lesson))
+const Notebook = screenOf(() => import('./screens/Notebook').then((m) => m.Notebook))
+const Numbers = screenOf(() => import('./screens/Numbers').then((m) => m.Numbers))
+const Quiz = screenOf(() => import('./screens/Quiz').then((m) => m.Quiz))
+const Result = screenOf(() => import('./screens/Result').then((m) => m.Result))
+const Rules = screenOf(() => import('./screens/Rules').then((m) => m.Rules))
+const Settings = screenOf(() => import('./screens/Settings').then((m) => m.Settings))
+const Topics = screenOf(() => import('./screens/Topics').then((m) => m.Topics))
+const Drive = screenOf(() => import('./screens/Drive').then((m) => m.Drive))
+const Dashboard = screenOf(() => import('./screens/Dashboard').then((m) => m.Dashboard))
 
 /** Moves keyboard focus to the new screen's heading after route transitions, without disturbing screen-managed focus. */
 const RouteFocus = ({ active }: { active: boolean }) => {
@@ -100,12 +128,23 @@ const Trip = ({ user, onSignedOut }: { user: Account; onSignedOut: (message?: st
   useLiveFollow(core, route === 'drive' || route === 'dashboard')
   /* A few entries in the activity log also tell the instructor something about the last answer. */
   const track = useCallback<Track>((type, data) => { if (type === 'replayed') core.noticed('replays'); else if (type === 'handbook_opened') core.noticed('handbook'); else if (type === 'card_read' || type === 'rule_opened') core.read(String(data?.rule)); log(type, data) }, [core, log])
-  /* Once things are quiet, fetch the instructor's screens, so they open at once and also without a connection. */
+  /* Preload likely next screens so transitions like Topics <-> Drill work offline and without Suspense delay. */
+  useEffect(() => {
+    if (route === 'topics') Drill.preload()
+    else if (route === 'drill') Topics.preload()
+    else if (route === 'quiz') Result.preload()
+    else if (route === 'result') Lesson.preload()
+    else if (route === 'lesson' || route === 'fix') Quiz.preload()
+    else if (route === 'notebook') { Drill.preload(); Lesson.preload() }
+    else if (route === 'drive') Dashboard.preload()
+    else if (route === 'dashboard') Drive.preload()
+  }, [route])
+  /* Once things are quiet, fetch the instructor and study screens, so they open at once and also without a connection. */
   useEffect(() => {
     const conn = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection
     if (conn?.saveData) return
     let idleId = 0
-    const prefetch = () => { loadDrive().catch(() => {}); loadDashboard().catch(() => {}) }
+    const prefetch = () => { Drive.preload(); Dashboard.preload(); Quiz.preload(); Lesson.preload(); Result.preload() }
     const t = setTimeout(() => {
       if ('requestIdleCallback' in window) idleId = requestIdleCallback(prefetch, { timeout: 2000 })
       else prefetch()
@@ -175,8 +214,8 @@ const Trip = ({ user, onSignedOut }: { user: Account; onSignedOut: (message?: st
   /* Links to a screen that has nothing to show go home. */
   const lost = (route === 'quiz' && !state.session) || (route === 'result' && !last)
   useEffect(() => { if (lost) go('', true) }, [lost, go])
-  /* Pausing the measuring pauses this too. */
-  usePageView(lost || state.signals === 'off' ? undefined : pathOf(route, part, bank?.topics))
+  /* Pausing the measuring pauses this too. Drill counts itself once it confirms a playable drill is open. */
+  usePageView(lost || route === 'drill' || state.signals === 'off' ? undefined : pathOf(route, part, bank?.topics))
 
   const pick = useMemo(() => (id: string) => pickQuestion(state, id, 'coach'), [state])
   const waiting = useMemo(() => lessonQueue(state, today, true), [state, today])
