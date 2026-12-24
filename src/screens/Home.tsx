@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { RULES } from '../data'
 import { DAYS, addDays, bestTest, currentDay, dayStatus, daysBetween, lessonQueue, openingLesson, passedTest, pieces, planFor, readiness, solidCount, streak, tripDone } from '../lib/engine'
@@ -38,6 +38,16 @@ export const Home = (p: Props) => {
   const doneToday = !over && status === 'tomorrow'
   const show: DayNo = doneToday ? ((day - 1) as DayNo) : day
   const bankStats = useMemo(() => (p.bank ? { tally: tally(s, p.bank.facts), missed: missedFacts(p.bank, s).length } : undefined), [p.bank, s])
+  const routeList = useRef<HTMLOListElement>(null)
+  useEffect(() => {
+    const el = routeList.current
+    if (!el || el.dataset.set) return
+    const id = requestAnimationFrame(() => {
+      const c = el.querySelector<HTMLElement>('.here')
+      if (c) { el.dataset.set = '1'; el.scrollLeft = c.offsetLeft - 24 }
+    })
+    return () => cancelAnimationFrame(id)
+  }, [])
 
   const headline = over ? 'You drove the whole route' : doneToday ? `Day ${day - 1} is done` : planFor(day).title
   const sub = over ? 'Keep the engine warm until test day'
@@ -70,7 +80,7 @@ export const Home = (p: Props) => {
         <section className="route-section">
           <h2>Three days to learn, four days of tests</h2>
           <p>After each test you get coached on every question you missed. Everything you learn or answer uncovers a piece of that day's postcard.</p>
-          <ol className="route" tabIndex={0} aria-label="Seven-day route" ref={(el) => { const c = el?.querySelector<HTMLElement>('.here'); if (el && c && !el.dataset.set) { el.dataset.set = '1'; el.scrollLeft = c.offsetLeft - 24 } }}>
+          <ol className="route" tabIndex={0} aria-label="Seven-day route" ref={routeList}>
             {DAYS.map((d) => {
               const r = s.days[d.day]
               const p = pieces(s, d.day)
@@ -112,9 +122,12 @@ export const Home = (p: Props) => {
 }
 
 /** The passenger seat: what the instructor thinks right now, and the way in. */
-const Seat = ({ ins: { mind, forecast: f, error }, when, go }: { ins: Props['ins']; when: string; go: Props['go'] }) => {
+const Seat = ({ ins, when, go }: { ins: Props['ins']; when: string; go: Props['go'] }) => {
+  const { mind, error } = ins
   const n = mind?.brain.n ?? 0
-  const known = n >= EARLY && f
+  /* Avoid evaluating the lazy forecast getter (which runs exam Monte Carlo draws) until enough answers exist to show it. */
+  const f = n >= EARLY ? ins.forecast : undefined
+  const known = !!f
   return (
     <section className="seat">
       <div className="seat-odds">{known ? <><strong>{pct(f.pass)}</strong><span>chance to pass {when}</span></> : <><strong>{Math.min(n, EARLY)} of {EARLY}</strong><span>answers until a solid forecast</span></>}</div>

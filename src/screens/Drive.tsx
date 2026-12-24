@@ -66,7 +66,7 @@ export interface DriveProps {
 }
 
 export const Drive = ({ ins, bank, error, onRetry, state, onAnswer, onMet, onStarted, onLeave, onDashboard }: DriveProps) => {
-  const { core, mind, forecast } = ins
+  const { core, mind } = ins
   const [pick, setPick] = useState<Pick>()
   const [reason, setReason] = useState('')
   const [read, setRead] = useState(false)
@@ -110,6 +110,7 @@ export const Drive = ({ ins, bank, error, onRetry, state, onAnswer, onMet, onSta
   if (!pick) return <Wait onBack={leave}><h1>Nothing to ask right now</h1><p>Take a break. Come back in a few minutes.</p></Wait>
 
   const { q, fact } = pick, n = mind.brain.n, when = testWhen(state)
+  const forecast = n >= EARLY ? ins.forecast : undefined
   const answer = (ok: boolean, given: string, ms: number, how: How) => {
     play(ok ? 'right' : 'wrong', run); buzz(ok)
     setHeld(mind.brain.know(pick.d.unit, ins.test))

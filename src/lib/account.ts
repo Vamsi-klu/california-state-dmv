@@ -4,7 +4,7 @@ import type { State } from './engine'
 import { mergeStates } from './merge'
 
 export interface Account { id: string; username: string }
-export interface SignedIn { user: Account; state: unknown; rev: number; recoveryCode?: string }
+export interface SignedIn { user: Account; state: unknown; rev: number; recoveryCode?: string; bankVersion?: string | number }
 
 /* ---------- Talking to the server ---------- */
 
@@ -48,8 +48,14 @@ const memory = new Map<string, string>()
 interface Queued { id: string; at: string; type: string; data: Data }
 /** In-memory mirror of queued activity events, so `track()` never re-parses the whole queue on every tap. */
 const queueCache = new Map<string, Queued[]>()
-/** Tracks a recent `settle()` from `me`/login/signup so mounting `<Trip>` skips an immediate duplicate `GET /api/me`. */
-let settledUser: { id: string; at: number } | null = null
+/** Window in which a fresh `settle()` from `me`/login/signup skips a duplicate `GET /api/me` on `<Trip>` mount. */
+const SETTLED_MS = 30_000
+/** Tracks a recent `settle()` from `me`/login/signup so mounting `<Trip>` reuses the parsed state and skips an immediate duplicate `GET /api/me`. */
+let settledUser: { id: string; at: number; state: State } | null = null
+/** Latest question bank version reported by the server (e.g. on login/signup/me), so cached banks skip a redundant `GET /api/bank`. */
+let serverBankVersion: string | null = null
+export const knownBankVersion = (): string | null => serverBankVersion
+export const noteBankVersion = (v?: string | number | null) => { serverBankVersion = v === undefined || v === null || v === '' ? null : String(v) }
 
 export const read = (k: string): string | null => { const m = memory.get(k); if (m !== undefined) return m; try { return localStorage.getItem(k) } catch { return null } }
 export const write = (k: string, v: string | null) => {
@@ -83,10 +89,11 @@ export const remembered = (): Account | null => {
 export const remember = (a: Account | null) => write(WHO, a && JSON.stringify({ id: a.id, username: a.username }))
 /** Where the questions from the 20 tests are kept, so practice works offline. */
 export const BANK_KEY = 'trip:bank'
-/** After logging out nothing stays in this browser. */
+/** After logging out nothing of this account stays in this browser. The public question bank stays cached. */
 export const forgetDevice = (id: string) => {
   if (settledUser?.id === id) settledUser = null
-  for (const k of [...names(`trip:${id}:`), BANK_KEY]) write(k, null)
+  serverBankVersion = null
+  for (const k of names(`trip:${id}:`)) write(k, null)
   remember(null)
 }
 
@@ -108,7 +115,8 @@ export const settle = (a: SignedIn, extra?: State | null) => {
   write(k.rev, String(a.rev))
   write(k.dirty, extra || local ? '1' : null)
   remember(a.user)
-  settledUser = { id: a.user.id, at: Date.now() }
+  if (a.bankVersion !== undefined && a.bankVersion !== null && a.bankVersion !== '') serverBankVersion = String(a.bankVersion)
+  settledUser = { id: a.user.id, at: Date.now(), state }
 }
 
 /* ---------- The activity log ---------- */
@@ -157,12 +165,14 @@ export const useAccountState = (user: Account, onSignedOut: () => void) => {
   const k = keys(user.id)
   const [state, set] = useState<State>(() => {
     speakFor(user.id)
+    if (settledUser && settledUser.id === user.id && Date.now() - settledUser.at < SETTLED_MS) return settledUser.state
     /* Nothing is saved here, so there is nothing to send either. What the server has comes with the first reply. */
     if (read(k.state) === null) write(k.dirty, null)
     return saved(k.state)
   })
   const [status, setStatus] = useState<SyncStatus>('saved')
   const latest = useRef(state)
+  const usedSettled = useRef(false)
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const queueTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const queueDirty = useRef(false)
@@ -262,7 +272,8 @@ export const useAccountState = (user: Account, onSignedOut: () => void) => {
 
   useEffect(() => { speakFor(user.id); return () => speakFor(null) }, [user.id])
   useEffect(() => {
-    if (settledUser && settledUser.id === user.id && Date.now() - settledUser.at < 4_000) {
+    if (usedSettled.current || (settledUser && settledUser.id === user.id && Date.now() - settledUser.at < SETTLED_MS)) {
+      usedSettled.current = true
       settledUser = null
       lastPull.current = Date.now()
       if (read(k.dirty) || readQueue(k.events).length) soon(50)

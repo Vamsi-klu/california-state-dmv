@@ -50,8 +50,18 @@ interface Open { row: Signal; step?: Step; since: number; away: number; hidden?:
 type Result = { given: number; after: number; gain: number; z?: number }
 /** `now` is the server's clock. */
 interface Reply { signals: Signal[]; more: boolean; since?: string | null; now?: number }
-interface ModelReply { model: { version: string; answers: number; seen: Record<string, number>; data: unknown } | null; old?: OldAnswer[]; recent?: Signal[]; since?: string | null; now?: number }
+interface ModelReply {
+  model: { version: string; answers: number; seen: Record<string, number>; data: unknown } | null
+  old?: OldAnswer[]
+  recent?: Signal[]
+  delta?: Signal[]
+  more?: boolean
+  since?: string | null
+  now?: number
+}
 type Ware = typeof import('./brainware')
+declare const __MIND_VERSION__: string | undefined
+const mindVersion = (): string | undefined => (typeof __MIND_VERSION__ === 'string' ? __MIND_VERSION__ : undefined)
 
 const RECENT = 60
 const SEND = 100
@@ -103,8 +113,17 @@ export interface World {
   screen: () => Signal['screen']
   load: () => Promise<Ware>
 }
+let cachedWare: Ware | undefined
+let sharedWare: Promise<Ware> | undefined
+const loadBrainware = (): Promise<Ware> => {
+  if (cachedWare) return Promise.resolve(cachedWare)
+  return (sharedWare ??= import('./brainware').then((w) => { cachedWare = w; return w }, (e) => { sharedWare = undefined; throw e }))
+}
+/** Preloads the brainware chunk in the background (for example while the login screen is open). */
+export const warmBrainware = () => { void loadBrainware().catch(() => {}) }
+
 const browser: World = {
-  send: api, get: read, set: write, names, now: () => Date.now(), screen: screenKind, load: () => import('./brainware'),
+  send: api, get: read, set: write, names, now: () => Date.now(), screen: screenKind, load: loadBrainware,
   idle: (f) => { if ('requestIdleCallback' in globalThis) requestIdleCallback((d) => f(d), { timeout: 600 }); else setTimeout(() => f(), 50) },
 }
 
@@ -128,6 +147,7 @@ export class Core {
   private changed: () => void
   private ware?: Ware
   private loadingWare?: Promise<Ware>
+  private pendingLearn?: { era: number; sent: number; promise: Promise<ModelReply> }
   private bank?: Loaded
   private held?: Held
   private _forecast?: Forecast
@@ -220,28 +240,63 @@ export class Core {
 
   /* ---------- Loading ---------- */
 
-  /** Preloads the brainware chunk in parallel with fetching the question bank. */
+  private fetchLearn(era: number, version = this.ware?.MIND_VERSION ?? mindVersion()) {
+    const sent = this.world.now()
+    const qs = `learn?epoch=${era}&old=1&catchup=1${version ? `&version=${encodeURIComponent(version)}` : ''}`
+    const promise = this.world.send<ModelReply>(qs)
+    /* Prevent unhandled rejection if abandoned by unmount or era change before `build()` awaits it. */
+    promise.catch(() => {})
+    return { era, sent, promise }
+  }
+
+  /** Preloads the brainware chunk and (when no local mind is saved) starts `GET /api/learn` in parallel with `GET /api/bank`. */
   warm() {
-    if (this.ware || this.loadingWare || this.ended) return
-    this.loadingWare = this.world.load().then((w) => { this.ware = w; return w }, (e) => { this.loadingWare = undefined; throw e })
+    if (this.ended) return
+    if (!this.ware && this.world === browser && cachedWare) this.ware = cachedWare
+    if (!this.ware && !this.loadingWare) {
+      this.loadingWare = this.world.load().then((w) => { this.ware = w; return w }, (e) => { this.loadingWare = undefined; throw e })
+    }
+    if (!this.held && !this.pendingLearn && this.world.get(this.k.mind) === null) {
+      this.pendingLearn = this.fetchLearn(this.era)
+    }
   }
 
   async start(bank: Loaded): Promise<void> {
     this.want = bank
     if (this.starting || (this.held && this.bank?.version === bank.version)) return
     this.starting = true; this.error = undefined
+    let caughtUp = false, more = false
     try {
+      if (!this.ware && this.world === browser && cachedWare) this.ware = cachedWare
       const ware = (this.ware ??= await (this.loadingWare ?? this.world.load()))
       /* Done again when newer questions came in, or someone erased everything or started over in the meantime. */
       for (let ready = false, tries = 0; !ready && !this.ended; tries++) {
         if (tries > 5) throw new Error('never ready')
         const now = this.want
         if (this.held) { this.moveOn(); this.keep() }
-        ready = await this.use(this.saved(ware, now) ?? await this.build(ware, now), now) && now === this.want
+        const kept = this.saved(ware, now)
+        if (kept) {
+          caughtUp = false; more = false
+          ready = await this.use(kept, now) && now === this.want
+        } else {
+          const built = await this.build(ware, now)
+          caughtUp = built.caughtUp; more = built.more
+          ready = await this.use(built.held, now) && now === this.want
+        }
       }
     } catch { this.loadingWare = undefined; this.error = 'Your instructor could not load. Check your connection and try again.' } finally { this.starting = false }
     this.changed()
-    if (this.held) this.soon(this.held.whole ? 200 : 50, true)
+    if (this.held) {
+      const n = this.held.mind.brain.n
+      const due = this.held.whole && Math.abs(n - this.held.sent) >= (this.held.sent === 0 ? FIRST_MODEL : MODEL_EVERY)
+      const pending = this.waiting.size > 0 || this.left().some((r) => this.world.now() - Date.parse(r.at) > 30_000)
+      if (caughtUp && !more) {
+        this.pulledAt = this.world.now()
+        if (due || pending) this.soon(200)
+      } else {
+        this.soon(this.held.whole ? 200 : 50, true)
+      }
+    }
   }
 
   /** The mind as this browser last saved it. */
@@ -258,17 +313,30 @@ export class Core {
     return { ...held, mind }
   }
   /** A mind from the server's copy, or from every answer given so far. Without a connection it begins empty, and is made again later. */
-  private async build(ware: Ware, bank: Loaded): Promise<Held> {
-    const era = this.era, sent = this.world.now(), mind = ware.newMind(bank)
+  private async build(ware: Ware, bank: Loaded): Promise<{ held: Held; caughtUp: boolean; more: boolean }> {
+    const era = this.era
+    const req = this.pendingLearn?.era === era ? this.pendingLearn : this.fetchLearn(era, ware.MIND_VERSION)
+    this.pendingLearn = undefined
     try {
-      const r = await this.world.send<ModelReply>(`learn?epoch=${era}&old=1`)
-      this.hear(r, sent)
-      const held: Held = { era, since: r.since ?? null, seen: {}, whole: true, sent: 0, mind }
-      const copy = r.model && ware.loadMind(bank, r.model.data)
-      if (copy) { held.mind = copy; held.seen = r.model!.seen; held.sent = copy.brain.n } else for await (const o of this.slowly(r.old ?? [])) this.takeOld(mind, o)
+      const r = await req.promise
+      this.hear(r, req.sent)
+      const copy = r.model ? ware.loadMind(bank, r.model.data) : null
+      const mind = copy ?? ware.newMind(bank)
+      const held: Held = { era, since: r.since ?? null, seen: copy ? { ...r.model!.seen } : {}, whole: true, sent: copy ? copy.brain.n : 0, mind }
+      if (!copy) for await (const o of this.slowly(r.old ?? [])) this.takeOld(mind, o)
       if (this.current(held)) this.list(r.recent ?? [])
-      return held
-    } catch { return { era, since: this.since ?? null, seen: {}, whole: false, sent: 0, mind: ware.newMind(bank) } }
+      /* Apply inline catch-up signals when the server provided `delta` matching our starting `seen` (loaded model or no model). */
+      const canCatchUp = Array.isArray(r.delta) && (copy !== null || r.model === null)
+      if (canCatchUp) {
+        for await (const sig of this.slowly(r.delta!)) {
+          if (!this.current(held)) return { held, caughtUp: false, more: false }
+          if (sig.visit === this.visit || sig.seq <= (held.seen[sig.visit] ?? 0)) continue
+          this.absorb(sig, held)
+          this.list([sig])
+        }
+      }
+      return { held, caughtUp: canCatchUp, more: canCatchUp && !!r.more }
+    } catch { return { held: { era, since: this.since ?? null, seen: {}, whole: false, sent: 0, mind: ware.newMind(bank) }, caughtUp: false, more: false } }
   }
   /** Goes on with this mind, once it knows every answer from this visit. False when it is out of date by then. */
   private async use(held: Held, bank: Loaded): Promise<boolean> {
@@ -524,8 +592,13 @@ export class Core {
       if (r.more || !all || this.waiting.size) { again = this.open ? 3000 : 300; if (!this.open) this.pulledAt = 0 }
       /* This mind was made without a connection. Now that there is one, make it again with everything the server knows. */
       if (held && this.held === held && !held.whole && !this.open) {
-        const better = await this.build(ware!, bank!)
-        if (better.whole && await this.use(better, bank!)) { this.changed(); this.pulledAt = 0; again = 300 } else again = LATER
+        const built = await this.build(ware!, bank!)
+        if (built.held.whole && await this.use(built.held, bank!)) {
+          this.changed()
+          const needPush = Math.abs(built.held.mind.brain.n - built.held.sent) >= (built.held.sent === 0 ? FIRST_MODEL : MODEL_EVERY)
+          if (built.caughtUp && !built.more && !needPush && !this.waiting.size) this.pulledAt = this.world.now()
+          else { if (!built.caughtUp || built.more) this.pulledAt = 0; again = 300 }
+        } else again = LATER
       }
     } catch (e) {
       const status = (e as { status?: number }).status ?? 0
@@ -579,6 +652,7 @@ export class Core {
     this.moveOn()
     if (keep) this.keep(); else this.world.set(this.k.signals + this.visit, null)
     this.ended = true
+    this.pendingLearn = undefined
     clearTimeout(this.timer); clearTimeout(this.keeper)
   }
 }
@@ -603,11 +677,14 @@ export const factMark = (s: State, f: Fact, q: Question, ok: boolean, today: str
 /** The instructor for the signed-in learner. */
 export const useInstructor = (user: Account, state: State, today: string, bank?: Loaded): Instructor & { core: Core } => {
   const [tick, bump] = useReducer((n: number) => n + 1, 0)
-  const [core] = useState(() => new Core(user.id, bump))
   const era = eraOf(state), test = useMemo(() => testTime(state, today), [state.testDate, today]) // eslint-disable-line
   const paused = state.signals === 'off'
+  const [core] = useState(() => {
+    const c = new Core(user.id, bump)
+    c.setContext(era, test, paused)
+    return c
+  })
   useEffect(() => core.setContext(era, test, paused), [core, era, test, paused])
-  useEffect(() => { if (bank) void core.start(bank) }, [core, bank])
   useEffect(() => {
     core.begin()
     core.warm()
@@ -624,6 +701,7 @@ export const useInstructor = (user: Account, state: State, today: string, bank?:
     document.addEventListener('visibilitychange', seen); addEventListener('pagehide', leave); addEventListener('online', online); addEventListener('storage', other)
     return () => { document.removeEventListener('visibilitychange', seen); removeEventListener('pagehide', leave); removeEventListener('online', online); removeEventListener('storage', other); core.end(read(keys(user.id).state) !== null) }
   }, [core, user.id])
+  useEffect(() => { if (bank) void core.start(bank) }, [core, bank])
   return {
     mind: core.mind, tick, error: core.error, recent: core.recent, test: core.test, paused, core,
     get forecast() { return core.forecast },

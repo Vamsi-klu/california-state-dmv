@@ -9,6 +9,7 @@ import type { State } from '../src/lib/engine'
 import { Activity, ClearLog, describe as entry } from '../src/screens/Activity'
 import { Exam } from '../src/screens/Exam'
 import { Home } from '../src/screens/Home'
+import { Login } from '../src/screens/Login'
 import { Notebook } from '../src/screens/Notebook'
 
 const bank = indexBank(BANK)
@@ -54,6 +55,42 @@ describe('the home page', () => {
     const html = home({})
     expect(html).toContain('class="route" tabindex="0" aria-label="Seven-day route"')
     expect(html).not.toMatch(/[\u2013\u2014]/)
+  })
+  it('does not evaluate ins.forecast until at least 20 answers exist', () => {
+    let reads = 0
+    const makeIns = (n: number) => ({
+      mind: { brain: { n } },
+      tick: 0,
+      recent: [],
+      test: 0,
+      paused: false,
+      get forecast() { reads++; return { pass: 0.82, low: 0.74, high: 0.89, score: 31, scoreLow: 29, scoreHigh: 33, tests: [] } },
+    })
+    for (const n of [0, 19]) {
+      const html = renderToStaticMarkup(createElement(Home, {
+        state: freshState(), today, patch: nothing, drive: nothing, go: nothing, ins: makeIns(n), bank, onSettings: nothing, onDropExam: nothing,
+      } as unknown as Parameters<typeof Home>[0]))
+      expect(html).toContain(`<strong>${n} of 20</strong>`)
+      expect(reads).toBe(0)
+    }
+    const readyHtml = renderToStaticMarkup(createElement(Home, {
+      state: freshState(), today, patch: nothing, drive: nothing, go: nothing, ins: makeIns(20), bank, onSettings: nothing, onDropExam: nothing,
+    } as unknown as Parameters<typeof Home>[0]))
+    expect(reads).toBe(1)
+    expect(readyHtml).toContain('<strong>82%</strong>')
+  })
+})
+
+describe('the login screen', () => {
+  it('renders cleanly and transitions immediately without an artificial gate delay', () => {
+    const html = renderToStaticMarkup(createElement(Login, { onIn: nothing }))
+    expect(html).toContain('Permit Road Trip')
+    expect(html).toContain('Log in')
+    const src = readFileSync('src/screens/Login.tsx', 'utf8')
+    expect(src).not.toContain('1150')
+    expect(src).toContain('primeBank(r.bankVersion)')
+    expect(src).toContain('warmBrainware()')
+    expect(src).toContain('else onIn(r.user)')
   })
 })
 

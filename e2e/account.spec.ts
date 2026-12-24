@@ -38,7 +38,7 @@ test('create an account with the progress on this device, log out, and log back 
   await expect(page.getByText(`Signed in as ${username}`)).toBeVisible()
   await page.getByRole('dialog').getByRole('button', { name: 'Log out', exact: true }).click()
   await expect(page.getByText('You are logged out.')).toBeVisible()
-  expect(await page.evaluate(() => Object.keys(localStorage))).toEqual([])
+  expect(await page.evaluate(() => Object.keys(localStorage).filter((k) => k !== 'trip:bank'))).toEqual([])
 
   expect(errors.filter((e) => !/400|401/.test(e))).toEqual([])
   await logIn(page, username, 'not my password')

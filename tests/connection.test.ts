@@ -93,7 +93,7 @@ describe('what this browser remembers', () => {
     for (const x of [k.state, k.events, k.mind, `${k.signals}visit-1`, `${k.signals}visit-2`, BANK_KEY]) write(x, 'x')
     write('trip:other:state', 'x'); write('unrelated', 'x')
     forgetDevice(ana.id)
-    expect(Object.keys(m).sort()).toEqual(['trip:other:state', 'unrelated'])
+    expect(Object.keys(m).sort()).toEqual([BANK_KEY, 'trip:other:state', 'unrelated'])
   })
 })
 

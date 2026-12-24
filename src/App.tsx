@@ -1,6 +1,6 @@
 import { Suspense, use, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ComponentType, ReactNode } from 'react'
-import { ApiError, TrackContext, api, forgetDevice, remember, remembered, settle, useAccountState } from './lib/account'
+import { ApiError, TrackContext, api, forgetDevice, remember, remembered, settle, speakFor, useAccountState } from './lib/account'
 import type { Account, SignedIn, Track } from './lib/account'
 import type { Question } from './data'
 import { CONCEPT, QUESTION } from './data'
@@ -15,7 +15,7 @@ import type { Pick } from './lib/instructor'
 import { AnsweredContext } from './lib/signals'
 import type { How } from './lib/signals'
 import { setSound } from './lib/sound'
-import { useBank } from './lib/useBank'
+import { primeBank, useBank } from './lib/useBank'
 import { pathOf, usePageView } from './lib/views'
 import { Home } from './screens/Home'
 import { Login } from './screens/Login'
@@ -103,7 +103,7 @@ export const App = () => {
   useEffect(() => {
     if (!checking) return
     let live = true
-    api<SignedIn>('me').then((r) => { if (live) { settle(r); setUser(r.user) } })
+    api<SignedIn>('me').then((r) => { if (live) { settle(r); speakFor(r.user.id); primeBank(r.bankVersion); setUser(r.user) } })
       .catch((e: ApiError) => { if (live && e.status !== 401) setNote(e.message) })
       .finally(() => { if (live) setChecking(false) })
     return () => { live = false }

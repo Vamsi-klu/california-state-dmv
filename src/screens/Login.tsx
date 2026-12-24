@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { ApiError, api, clearGuest, guestProgress, settle } from '../lib/account'
+import { ApiError, api, clearGuest, guestProgress, settle, speakFor } from '../lib/account'
 import type { Account, SignedIn } from '../lib/account'
+import { warmBrainware } from '../lib/instructor'
+import { primeBank } from '../lib/useBank'
 import { CodeBox } from '../ui/bits'
 import { useReadFirst } from '../ui/fresh'
 import { Postcard, SideCar } from '../ui/Postcard'
 import { ThemeButton } from '../ui/SiteBar'
 
 type Mode = 'login' | 'signup' | 'recover'
-const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 
 const MODE_TITLE: Record<Mode, string> = { login: 'Log in', signup: 'Create account', recover: 'Reset password' }
 
@@ -16,17 +17,27 @@ export const Login = ({ note, onIn }: { note?: string; onIn: (a: Account) => voi
   const [mode, setMode] = useState<Mode>('login')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const [open, setOpen] = useState(false)
   const [show, setShow] = useState(false)
   const [guest] = useState(guestProgress)
   const [saveCode, setSaveCode] = useState<{ code: string; user: Account }>()
   const form = useRef<HTMLFormElement>(null)
   useEffect(() => { document.title = `${MODE_TITLE[mode]} | Permit Road Trip` }, [mode])
+  /* Lazily preload the instructor chunk while the learner types, so it is ready as soon as login finishes. */
+  useEffect(() => {
+    const conn = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection
+    if (conn?.saveData || navigator.onLine === false) return
+    let idleId = 0
+    const run = () => warmBrainware()
+    const t = setTimeout(() => {
+      if ('requestIdleCallback' in window) idleId = requestIdleCallback(run, { timeout: 1500 })
+      else run()
+    }, 150)
+    return () => { clearTimeout(t); if (idleId && 'cancelIdleCallback' in window) cancelIdleCallback(idleId) }
+  }, [])
 
-  const enter = (user: Account) => { setOpen(true); setTimeout(() => onIn(user), calm() ? 0 : 1150) }
   const submit = async (e: FormEvent) => {
     e.preventDefault()
-    if (busy || open) return
+    if (busy) return
     const f = new FormData(form.current!)
     const get = (k: string) => String(f.get(k) ?? '')
     const username = get('username').trim()
@@ -36,14 +47,16 @@ export const Login = ({ note, onIn }: { note?: string; onIn: (a: Account) => voi
       const r = await api<SignedIn>(mode, mode === 'recover' ? { username, code: get('code'), password: get('password') } : { username, password: get('password'), ...(mode === 'signup' && bring ? { state: guest } : {}) })
       settle(r, mode !== 'signup' && bring ? guest : null)
       if (bring) clearGuest()
-      if (r.recoveryCode) setSaveCode({ code: r.recoveryCode, user: r.user }); else enter(r.user)
+      speakFor(r.user.id)
+      primeBank(r.bankVersion)
+      if (r.recoveryCode) setSaveCode({ code: r.recoveryCode, user: r.user }); else onIn(r.user)
     } catch (err) { setError((err as ApiError).message) } finally { setBusy(false) }
   }
   const turn = (m: Mode) => { setMode(m); setError(''); setShow(false) }
   const fresh = mode !== 'login'
 
   return (
-    <main className={`login ${open ? 'open' : ''}`}>
+    <main className="login">
       <div className="login-theme"><ThemeButton /></div>
       <section className="stage">
         <Postcard day={2} />
@@ -57,7 +70,7 @@ export const Login = ({ note, onIn }: { note?: string; onIn: (a: Account) => voi
       </section>
       <section className="console">
         {saveCode ? (
-          <SaveCodeCard code={saveCode.code} onDone={() => enter(saveCode.user)} />
+          <SaveCodeCard code={saveCode.code} onDone={() => onIn(saveCode.user)} />
         ) : (
           <form ref={form} className="start" onSubmit={submit} aria-busy={busy}>
             {note && !error && <p className="pep" role="status">{note}</p>}
@@ -75,7 +88,7 @@ export const Login = ({ note, onIn }: { note?: string; onIn: (a: Account) => voi
             {guest && mode !== 'recover' && <label className="switch"><input type="checkbox" name="bring" defaultChecked /><span>Keep the progress already on this device</span></label>}
             {error && <p className="alert" role="alert">{error}</p>}
             <div className="actions">
-              <button type="submit" className="go big" disabled={busy || open}>{busy || open ? 'One moment' : mode === 'login' ? 'Log in' : mode === 'signup' ? 'Create account' : 'Save new password'}</button>
+              <button type="submit" className="go big" disabled={busy}>{busy ? 'One moment' : mode === 'login' ? 'Log in' : mode === 'signup' ? 'Create account' : 'Save new password'}</button>
               {mode === 'login' && <button type="button" className="quiet" onClick={() => turn('recover')}>Forgot password</button>}
               {mode === 'recover' && <button type="button" className="quiet" onClick={() => turn('login')}>Back to log in</button>}
             </div>

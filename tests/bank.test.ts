@@ -1,13 +1,15 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { BANK } from '../bank/index.ts'
 import type { Fact } from '../bank/types.ts'
 import type { Question, Visual } from '../src/data'
+import { BANK_KEY, forgetDevice, keys, noteBankVersion, read, remember, settle, write } from '../src/lib/account'
 import {
   SHORT, TESTS, TEST_LEN, againDrill, answerDrill, drillScore, dropDrill, endDrill, factsIn, fixDrill, indexBank, missedDrill, missedFacts, missedText, mixDrill, mostAsked, pickVariant, playable, seeLink, standing, tally, testDrill,
   testNumber, testPage, testsAsking, topDrill, topicDrill,
 } from '../src/lib/bank'
+import { loadBank, primeBank, resetBankCache } from '../src/lib/useBank'
 import type { Drill } from '../src/lib/bank'
 import { addDays, answerText, choicesFor, dialRight, freshState, parseState } from '../src/lib/engine'
 import type { State } from '../src/lib/engine'
@@ -364,5 +366,62 @@ describe('progress on two devices', () => {
     const b = learner({ hill: true })
     expect(mergeStates(a, b).bank).toBeUndefined()
     expect(mergeStates(b, a).bank).toBeUndefined()
+  })
+})
+
+describe('bank caching across logouts and bankVersion skipping', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    resetBankCache()
+    noteBankVersion(null)
+  })
+
+  const stubStorage = () => {
+    const m: Record<string, string> = {}
+    const s = Object.create({
+      getItem: (k: string) => m[k] ?? null,
+      removeItem: (k: string) => { delete m[k]; delete s[k] },
+      setItem: (k: string, v: string) => { m[k] = v; s[k] = v },
+    }) as Record<string, string>
+    vi.stubGlobal('localStorage', s)
+    return m
+  }
+
+  it('skips GET /api/bank when cached version matches login bankVersion and preserves BANK_KEY on logout', async () => {
+    const m = stubStorage()
+    const user = { id: '22222222-0000-4000-8000-000000000000', username: 'sam' }
+    const k = keys(user.id)
+    /* Seed an old (>1h) cached bank in localStorage. */
+    write(BANK_KEY, JSON.stringify({ version: BANK.version, topics: BANK.topics, facts: BANK.facts, checkedAt: 1 }))
+    resetBankCache()
+
+    const calls: string[] = []
+    vi.stubGlobal('fetch', async (url: string) => {
+      calls.push(url)
+      return new Response(JSON.stringify({ version: 'updated-v2', topics: BANK.topics, facts: BANK.facts }), { status: 200, headers: { 'content-type': 'application/json' } })
+    })
+
+    /* Login reports matching bankVersion -> skips GET /api/bank even though checkedAt is stale. */
+    settle({ user, state: freshState(), rev: 1, bankVersion: BANK.version })
+    const loaded = await loadBank(false)
+    expect(loaded.version).toBe(BANK.version)
+    expect(calls).toEqual([])
+
+    /* Logging out clears user data but keeps public BANK_KEY cached. */
+    remember(user)
+    write(k.mind, 'm')
+    forgetDevice(user.id)
+    expect(read(k.state)).toBeNull()
+    expect(read(k.mind)).toBeNull()
+    expect(read(BANK_KEY)).not.toBeNull()
+    expect(Object.keys(m)).toEqual([BANK_KEY])
+
+    /* Next login reports a newer bankVersion -> primeBank / loadBank immediately fetches GET /api/bank. */
+    resetBankCache()
+    settle({ user, state: freshState(), rev: 1, bankVersion: 'updated-v2' })
+    primeBank('updated-v2')
+    const refreshed = await loadBank(false)
+    expect(refreshed.version).toBe('updated-v2')
+    expect(calls).toEqual([`/api/bank?have=${BANK.version}`])
   })
 })

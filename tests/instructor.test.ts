@@ -587,3 +587,107 @@ describe('small things', () => {
     expect(server.model?.answers).toBe(35)
   })
 })
+
+describe('fast parallel startup and inline delta catch-up', () => {
+  it('prefetches GET /api/learn during warm() before bank arrives and reuses it in start()', async () => {
+    const requests: string[] = []
+    const server = new Server()
+    const origSend = server.send
+    server.send = (async (path: string, body?: unknown) => {
+      requests.push(path)
+      return origSend(path, body)
+    }) as World['send']
+
+    const phone = new Phone(server).open()
+    phone.core.warm()
+    expect(requests).toHaveLength(1)
+    expect(requests[0]).toMatch(/^learn\?epoch=0&old=1&catchup=1&version=/)
+
+    /* Starting with bank reuses the already-prefetched GET /api/learn instead of firing a second one. */
+    await run(phone.core.start(bank))
+    expect(requests.filter((p) => p.startsWith('learn?'))).toHaveLength(1)
+  })
+
+  it('absorbs inline delta from GET /api/learn without a follow-up POST /api/learn or wasted newMind()', async () => {
+    const server = new Server()
+    const first = new Phone(server).open()
+    await run(first.core.start(bank))
+    for (let i = 0; i < 10; i++) drive(first, i % 3 > 0)
+    await wait(4000)
+    for (let i = 0; i < 3; i++) drive(first, i % 2 === 0)
+    await wait(4000)
+    /* Snapshot was saved at 10 answers, leaving 3 un-snapshotted signals in server.rows. */
+    expect(server.model?.answers).toBe(10)
+    expect(server.rows.size).toBe(13)
+
+    const ware = await import('../src/lib/brainware')
+    const newMindSpy = vi.fn(ware.newMind)
+    const wrappedWare = { ...ware, newMind: newMindSpy }
+
+    let posts = 0
+    const deltaSend = (async (path: string, body?: unknown) => {
+      if (path.startsWith('learn?')) {
+        const q = new URLSearchParams(path.slice(6))
+        expect(q.get('catchup')).toBe('1')
+        expect(q.get('version')).toBe(ware.MIND_VERSION)
+        const seen = server.model!.seen
+        const delta = [...server.rows.values()]
+          .filter((s) => s.epoch === 0 && s.seq > (seen[s.visit] ?? 0))
+          .sort((a, b) => a.at.localeCompare(b.at) || a.seq - b.seq)
+        return { since: server.since, recent: [...server.rows.values()].slice(-60), model: structuredClone(server.model), old: [], delta: structuredClone(delta), more: false }
+      }
+      posts++
+      return server.send(path, body)
+    }) as World['send']
+
+    const second = new Phone({ ...server, send: deltaSend } as Server).open(freshState(), async () => wrappedWare)
+    second.core.warm()
+    await run(second.core.start(bank))
+    await wait(3000)
+    expect(answers(second)).toBe(13)
+    expect(posts).toBe(0)
+    expect(newMindSpy).not.toHaveBeenCalled()
+  })
+
+  it('chains POST /api/learn when GET /api/learn reports more: true or when model version fails to load', async () => {
+    const server = new Server()
+    const first = new Phone(server).open()
+    await run(first.core.start(bank))
+    for (let i = 0; i < 6; i++) drive(first)
+    await wait(4000)
+    expect(server.rows.size).toBe(6)
+
+    const all = [...server.rows.values()].sort((a, b) => a.at.localeCompare(b.at) || a.seq - b.seq)
+
+    /* Case 1: delta returns first 3 with more: true -> client follows up with POST /api/learn for the rest. */
+    let postsMore = 0
+    const moreSend = (async (path: string, body?: unknown) => {
+      if (path.startsWith('learn?')) {
+        return { since: server.since, recent: structuredClone(all), model: null, old: [], delta: structuredClone(all.slice(0, 3)), more: true }
+      }
+      postsMore++
+      return server.send(path, body)
+    }) as World['send']
+    const phoneA = new Phone({ ...server, send: moreSend } as Server).open()
+    await run(phoneA.core.start(bank))
+    expect(answers(phoneA)).toBe(3)
+    await wait(3000)
+    expect(answers(phoneA)).toBe(6)
+    expect(postsMore).toBeGreaterThan(0)
+
+    /* Case 2: server sends an incompatible model alongside delta: [] -> loadMind rejects model, client falls back to POST /api/learn with seen: {}. */
+    let postsMismatch = 0
+    const mismatchSend = (async (path: string, body?: unknown) => {
+      if (path.startsWith('learn?')) {
+        return { since: server.since, recent: structuredClone(all), model: { version: 'old-version', answers: 6, seen: {}, data: { v: 'old-version' } }, old: [], delta: [], more: false }
+      }
+      postsMismatch++
+      return server.send(path, body)
+    }) as World['send']
+    const phoneB = new Phone({ ...server, send: mismatchSend } as Server).open()
+    await run(phoneB.core.start(bank))
+    await wait(3000)
+    expect(answers(phoneB)).toBe(6)
+    expect(postsMismatch).toBeGreaterThan(0)
+  })
+})
