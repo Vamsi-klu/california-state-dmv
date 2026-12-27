@@ -6,7 +6,7 @@ import { QUESTIONS } from '../src/data'
 import type { Question } from '../src/data'
 import { freshState } from '../src/lib/engine'
 import { APP } from '../src/lib/version'
-import { PASSWORD, answerQuestion, bank, ownAddress, problems, saved, signIn } from './helpers'
+import { PASSWORD, answerQuestion, bank, ownAddress, placeOfRight, problems, saved, signIn } from './helpers'
 import { drive, plan } from './sweep'
 
 const ALL = new Map<string, Question>([...QUESTIONS, ...BANK.facts.flatMap((f) => f.questions)].map((q) => [q.id, q]))
@@ -82,6 +82,32 @@ test('a first drive: meet the instructor, answer, rest, get a forecast', async (
   const s = await saved(page)
   expect(Object.keys(s.bank ?? {}).length + Object.keys(s.concepts).length).toBeGreaterThan(12)
   expect(errors).toEqual([])
+})
+
+test('the right answer moves around on a drive, and stands somewhere else again on the next one', async ({ page }) => {
+  test.slow()
+  await signIn(page, met())
+  await page.goto('/#/drive')
+  /** The place of the right answer for each question of a drive with one rest stop. */
+  const ride = async () => {
+    const places: (number | undefined)[] = []
+    for (let i = 0; i < 20; i++) {
+      if (i === 10) await page.getByRole('button', { name: 'Keep driving' }).click()
+      await page.locator('[data-q], .teach').first().waitFor()
+      const look = page.getByRole('button', { name: 'Got it, test me' })
+      if (await look.isVisible()) await look.click()
+      places.push(await placeOfRight(page))
+      await answerNext(page, true)
+    }
+    await page.getByRole('button', { name: 'Stop here' }).click()
+    return places
+  }
+  const one = await ride(), seen = one.filter((p) => p !== undefined)
+  expect(seen.length).toBeGreaterThan(5)
+  expect(new Set(seen).size, `places ${one.join(' ')}`).toBeGreaterThan(1)
+  await page.goto('/#/drive')
+  const two = await ride()
+  expect(two.some((p, i) => p !== undefined && one[i] !== undefined && p !== one[i]), `places ${one.join(' ')} and ${two.join(' ')}`).toBe(true)
 })
 
 test('every answer is stored with what was noticed and what the models expected', async ({ page }) => {

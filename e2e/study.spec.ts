@@ -4,7 +4,7 @@ import { CONCEPT, RULES } from '../src/data'
 import { topDrill } from '../src/lib/bank'
 import { freshState } from '../src/lib/engine'
 import { plain } from '../src/lib/points'
-import { PASSWORD, answerQuestion, bank, currentQuestion, problems, readCards, saved, signIn } from './helpers'
+import { PASSWORD, answerQuestion, bank, currentQuestion, placeOfRight, problems, readCards, saved, signIn } from './helpers'
 
 /* Reading the rules back and forth, the bar at the top, and the themes. */
 
@@ -79,6 +79,31 @@ test('topic practice: "Back" shows the question before', async ({ page }) => {
   await page.locator('.feedback .go').click()
   await expect(page.locator('.strip-top')).toContainText('2 of')
   expect((await saved(page)).drill!.marks).toEqual([true])
+})
+
+test('coaching: the right answer moves around, and stays put on the way back to the rule', async ({ page }) => {
+  test.slow()
+  const missed = RULES.slice(0, 10).map((r) => [r.id, { seen: 1, right: 0, wrong: 1, lastRight: false, needsLesson: true, missedOn: '2026-01-01' }])
+  await signIn(page, { ...quiet(), concepts: Object.fromEntries(missed) })
+  await page.goto('/#/fix')
+  const places: number[] = []
+  /* Ten rules. The first four are missed once more and come back at the end. */
+  for (let i = 0; i < 14; i++) {
+    await button(page, 'Got it, test me').click()
+    const at = await placeOfRight(page)
+    if (at !== undefined) {
+      places.push(at)
+      if (places.length < 4) {
+        await button(page, 'Back to the rule').click(); await button(page, 'Back to the question').click()
+        expect(await placeOfRight(page)).toBe(at)
+      }
+    }
+    await answerQuestion(page, i >= 4)
+    await page.locator('.feedback .go').click()
+  }
+  await expect(page.getByRole('heading', { name: 'All fixed' })).toBeVisible()
+  expect(places.length).toBeGreaterThan(7)
+  expect(new Set(places).size, `places ${places.join(' ')}`).toBeGreaterThan(1)
 })
 
 test('coaching: back to the rule keeps the question', async ({ page }) => {

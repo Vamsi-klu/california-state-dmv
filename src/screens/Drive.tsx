@@ -6,7 +6,7 @@ import type { Mind } from '../brain/mind'
 import type { Question, Visual } from '../data'
 import { useTrack } from '../lib/account'
 import type { Loaded } from '../lib/bank'
-import { DAYS } from '../lib/engine'
+import { DAYS, newSeed } from '../lib/engine'
 import type { StopId, State } from '../lib/engine'
 import { testWhen } from '../lib/instructor'
 import type { Core, Forecast, Instructor, Pick } from '../lib/instructor'
@@ -83,6 +83,8 @@ export const Drive = ({ ins, bank, error, onRetry, state, onAnswer, onMet, onSta
   const [run, setRun] = useState(0)
   const [rest, setRest] = useState<Rest>()
   const [asked, setAsked] = useState(0)
+  /** The answers of question number `asked` are mixed with this added, so no two drives put them in the same places. */
+  const [mix] = useState(newSeed)
   const [inside, setInside] = useState(false)
   const track = useTrack()
   const paused = state.signals === 'off'
@@ -144,7 +146,7 @@ export const Drive = ({ ins, bank, error, onRetry, state, onAnswer, onMet, onSta
           ? <Show key={asked} picture={pictureOf(fact.questions)} title={bank.topics.find((t) => t.id === fact.topic)?.name ?? ''} say={fact.say} note={fact.note} see={fact.see} button={seenQ ? 'Back to the question' : 'Got it, test me'} onNext={() => { setRead(true); setSeenQ(true); window.scrollTo(0, 0) }} />
           : <TeachCard key={asked} id={q.concept} button={seenQ ? 'Back to the question' : 'Got it, test me'} onNext={() => { setRead(true); setSeenQ(true); window.scrollTo(0, 0) }} />
         : <>
-          <QuestionCard key={asked} q={q} result={result} seed={asked} paused={paused} describedBy="why-tab" onAnswer={answer} />
+          <QuestionCard key={asked} q={q} result={result} seed={mix + asked} paused={paused} describedBy="why-tab" onAnswer={answer} />
           {result === undefined && pick.taught && <div className="step-row"><StepBack onClick={() => { if (!fact) track('rule_opened', { rule: q.concept }); setRead(false); window.scrollTo(0, 0) }}>Back to the rule</StepBack></div>}
           {result !== undefined && (
             <Feedback q={q} ok={result} given={given} run={run} fact={fact} next={willRest ? 'Rest stop' : 'Next'} onNext={next}>

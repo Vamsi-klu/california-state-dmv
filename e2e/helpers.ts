@@ -13,6 +13,15 @@ import { APP } from '../src/lib/version'
 export const bank = indexBank(BANK)
 export const currentQuestion = async (page: Page): Promise<Question> => { const id = (await page.locator('[data-q]').getAttribute('data-q'))!; return QUESTION.get(id) ?? bank.question.get(id)!.q }
 
+/** Where the right answer stands among three choices, counted from 0. Undefined for other kinds of questions. */
+export const placeOfRight = async (page: Page): Promise<number | undefined> => {
+  const q = await currentQuestion(page)
+  if (q.kind !== 'mc') return undefined
+  const at = (await page.locator(`[data-q="${q.id}"] .plate`).allTextContents()).indexOf(q.a[0])
+  expect(at, q.id).toBeGreaterThanOrEqual(0)
+  return at
+}
+
 /** Answers the question on screen the way a person would, right or wrong on purpose. */
 export const answerQuestion = async (page: Page, ok: boolean) => {
   const q = await currentQuestion(page)

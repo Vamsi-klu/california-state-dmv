@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Question } from '../data'
 import { useTrack } from '../lib/account'
-import { LESSON_CAP } from '../lib/engine'
+import { LESSON_CAP, newSeed } from '../lib/engine'
 import type { ConceptState } from '../lib/engine'
 import type { How } from '../lib/signals'
 import { buzz, play } from '../lib/sound'
@@ -36,7 +36,7 @@ export const Lesson = ({ ids, concepts, pick, onProve, done, onMore, onLeave }: 
   const [given, setGiven] = useState('')
   const [fixed, setFixed] = useState(0)
   const [givenUpIds, setGivenUpIds] = useState<string[]>([])
-  const [seed, setSeed] = useState(1)
+  const [seed, setSeed] = useState(newSeed)
   const now = cards[0]
   const track = useTrack()
   const logged = useRef('')

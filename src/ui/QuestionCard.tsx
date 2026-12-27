@@ -1,4 +1,5 @@
 import { useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { seeded } from '../brain/rand'
 import type { DialQ, McQ, OrderQ, PickQ, Question, TapQ, VerdictQ, WheelsQ } from '../data'
 import { useTrack } from '../lib/account'
 import { choicesFor, dialRight, formatValue, shuffle, targetText, visualText } from '../lib/engine'
@@ -20,13 +21,8 @@ interface Props<Q = Question> {
   describedBy?: string
   /** When measuring is paused, do not attach input/timing watchers. */
   paused?: boolean
-  /** Optional seed so returning from "Back to the rule" keeps choices in the same order. */
+  /** Keeps the choices in the same order when the learner comes back from "Back to the rule". Give each question its own, counted up from newSeed(). Without one the order is new every time. */
   seed?: number
-}
-
-const seededRand = (seed: number) => {
-  let s = seed | 0 || 1
-  return () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296 }
 }
 
 /** Questions whose picture shows the right answer once it is locked in. */
@@ -77,7 +73,7 @@ const mark = (done: boolean, ok: boolean, mine: boolean) => (!done ? '' : ok ? '
 
 const Choices = ({ q, result, seed, onAnswer }: Parts<McQ>) => {
   const [mine, setMine] = useState<number>()
-  const list = useMemo(() => shuffle(choicesFor(q), seed !== undefined ? seededRand(seed) : Math.random), [q, seed])
+  const list = useMemo(() => shuffle(choicesFor(q), seed !== undefined ? seeded(seed) : Math.random), [q, seed])
   const done = result !== undefined
   const pick = (i: number) => { if (done) return; setMine(i); onAnswer(list[i].ok, list[i].text) }
   useNumberKeys(list.length, pick)
@@ -93,7 +89,7 @@ const Choices = ({ q, result, seed, onAnswer }: Parts<McQ>) => {
 /** Four pictures, one of them right. */
 const Pick = ({ q, result, seed, onAnswer }: Parts<PickQ>) => {
   const [mine, setMine] = useState<number>()
-  const list = useMemo(() => shuffle(q.options.map((v, i) => ({ v, ok: i === 0 })), seed !== undefined ? seededRand(seed) : Math.random), [q, seed])
+  const list = useMemo(() => shuffle(q.options.map((v, i) => ({ v, ok: i === 0 })), seed !== undefined ? seeded(seed) : Math.random), [q, seed])
   const done = result !== undefined
   const pick = (i: number) => { if (done) return; setMine(i); onAnswer(list[i].ok, visualText(list[i].v)) }
   useNumberKeys(list.length, pick)
@@ -156,7 +152,7 @@ const Dial = ({ q, result, onAnswer, onChange }: Parts<DialQ>) => {
 
 const Order = ({ q, result, seed, onAnswer, onChange }: Parts<OrderQ>) => {
   const list = useMemo(() => {
-    const rand = seed !== undefined ? seededRand(seed) : Math.random
+    const rand = seed !== undefined ? seeded(seed) : Math.random
     let l = shuffle(q.steps, rand)
     while (l.every((x, i) => x === q.steps[i])) l = shuffle(q.steps, rand)
     return l

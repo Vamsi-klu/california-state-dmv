@@ -151,6 +151,9 @@ export const shuffle = <T,>(xs: readonly T[], rand: Rand = Math.random): T[] => 
   return a
 }
 
+/** Where a round starts to count its questions. From 1 every time, the answers would sit in the same places in every round, and places can be learned by heart. */
+export const newSeed = (): number => Math.floor(Math.random() * 2 ** 31)
+
 /** The real test is three-choice, so tests only use questions that fit that shape. */
 export const fitsExam = (q: Question): boolean => q.kind === 'mc' || q.kind === 'dial'
 const interactive = (q: Question): boolean => q.kind !== 'mc'
