@@ -1,6 +1,6 @@
 import { registerHooks } from 'node:module'
 
-/** The app's own rules for the seven-day plan, and its questions. */
+/** The app's own rules for the plan, and its questions. */
 export interface App { engine: typeof import('../../src/lib/engine.ts'); data: typeof import('../../src/data/index.ts') }
 
 /** Loads them in Node. The app leaves out file endings in its imports, which Node does not accept by itself. */

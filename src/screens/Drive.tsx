@@ -6,7 +6,8 @@ import type { Mind } from '../brain/mind'
 import type { Question, Visual } from '../data'
 import { useTrack } from '../lib/account'
 import type { Loaded } from '../lib/bank'
-import type { DayNo, State } from '../lib/engine'
+import { DAYS } from '../lib/engine'
+import type { StopId, State } from '../lib/engine'
 import { testWhen } from '../lib/instructor'
 import type { Core, Forecast, Instructor, Pick } from '../lib/instructor'
 import type { How } from '../lib/signals'
@@ -34,8 +35,8 @@ export const why = (p: Pick, mind: Mind, bank: Loaded, now = Date.now()): string
   const i = p.d.unit, t = mind.brain.traces[i], u = mind.course.units[i]
   const times = Math.round(u.weight * 20)
   switch (p.move) {
-    case 'repair': return `You missed this ${t ? ago(now - t.at) : 'before'}.`
-    case 'refresh': return `You had this right${t ? ` ${ago(now - t.at)}` : ''}. The chance that you still know it is about ${pct(mind.brain.know(i, now))}.`
+    case 'repair': return `You missed this ${t ? ago(now - (t.missed ?? t.at)) : 'before'}.`
+    case 'refresh': return `You had this right${t ? `, and last saw it ${ago(now - t.at)}` : ''}. The chance that you still know it is about ${pct(mind.brain.know(i, now))}.`
     case 'fresh': return !p.fact ? 'New to you. The 20 practice tests skip it, but the handbook has it.' : `New to you. The 20 tests ask about it ${times === 1 ? 'once' : `${times} times`}.`
     case 'teach': return 'New, and hard to guess. Read it first, then try it.'
     case 'weak': {
@@ -121,7 +122,7 @@ export const Drive = ({ ins, bank, error, onRetry, state, onAnswer, onMet, onSta
   const next = () => {
     core.moveOn()
     if (willRest) {
-      setRest({ right: leg.filter(Boolean).length, total: leg.length, before: said.current, now: core.forecast, n: mind.brain.n, tired: mind.brain.tired, day: ((Math.floor(score.total / LEG) % 7) + 1) as DayNo })
+      setRest({ right: leg.filter(Boolean).length, total: leg.length, before: said.current, now: core.forecast, n: mind.brain.n, tired: mind.brain.tired, day: DAYS[Math.floor(score.total / LEG) % DAYS.length].day })
       said.current = core.forecast?.pass
       setPick(undefined); play('rest'); window.scrollTo(0, 0)
     } else ask()
@@ -130,7 +131,7 @@ export const Drive = ({ ins, bank, error, onRetry, state, onAnswer, onMet, onSta
   return (
     <main className="quiz drive">
       <header className="strip">
-        <Postcard day={((Math.floor(score.total / LEG) % 7) + 1) as DayNo} />
+        <Postcard day={DAYS[Math.floor(score.total / LEG) % DAYS.length].day} />
         <div className="strip-top"><Back onClick={leave}>Stop</Back><span className="odds" aria-live="polite">{n >= EARLY && forecast ? <><b>{pct(forecast.pass)}</b> to pass {when}</> : <>Getting to know you, {Math.min(n, EARLY)} of {EARLY}</>}</span></div>
         <div className="track" role="progressbar" aria-label="Questions until the next rest stop" aria-valuemin={0} aria-valuemax={LEG} aria-valuenow={place}>
           {leg.map((ok, i) => <i key={i} className={ok ? 'ok' : 'cone'} style={{ left: `${((i + 0.5) / LEG) * 100}%` }} />)}
@@ -278,7 +279,7 @@ export const Outlook = ({ now, before = now.pass, n, when }: { now: Forecast; be
   return <p>Your chance to pass {when} is about <strong>{pct(now.pass)}</strong>{change ? `, ${count(Math.abs(change), 'point')} ${change > 0 ? 'up' : 'down'} since the last stop` : ''}. Most likely {between(now.low, now.high)} if you stopped practicing now.</p>
 }
 
-interface Rest { right: number; total: number; before?: number; now?: Forecast; n: number; tired: boolean; day: DayNo }
+interface Rest { right: number; total: number; before?: number; now?: Forecast; n: number; tired: boolean; day: StopId }
 const RestStop = ({ rest: r, state, onGo, onLeave, onDashboard }: { rest: Rest; state: State; onGo: () => void; onLeave: () => void; onDashboard: () => void }) => {
   const fresh = useFresh()
   const heading = useReadFirst()

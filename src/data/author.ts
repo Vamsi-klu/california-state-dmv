@@ -1,4 +1,4 @@
-import type { Concept, Question, Scene, TopicId, Visual } from './types'
+import type { Concept, Question, RoadSignId, Scene, ShapeId, TopicId, Visual } from './types.ts'
 
 type NoId<T> = T extends unknown ? Omit<T, 'id' | 'concept'> : never
 export type Draft = NoId<Question>
@@ -21,6 +21,14 @@ export const signal = (id: Extract<Visual, { t: 'signal' }>['id']): { visual: Vi
 export const lines = (id: Extract<Visual, { t: 'lines' }>['id']): { visual: Visual } => ({ visual: { t: 'lines', id } })
 export const hand = (id: 'left' | 'right' | 'stop'): { visual: Visual } => ({ visual: { t: 'hand', id } })
 export const scene = (s: Scene): { visual: Visual } => ({ visual: { t: 'scene', scene: s } })
+
+export const R = (id: RoadSignId): Visual => ({ t: 'road', id })
+export const S = (id: ShapeId): Visual => ({ t: 'shape', id })
+/** Adds a picture to a question or a rule. */
+export const road = (id: RoadSignId): { visual: Visual } => ({ visual: R(id) })
+export const shape = (id: ShapeId): { visual: Visual } => ({ visual: S(id) })
+/** Tap the right picture. The first one is the answer. */
+export const pick = (q: string, right: Visual, ...wrong: Visual[]): Draft => ({ kind: 'pick', q, options: [right, ...wrong] })
 
 export interface Rule extends Concept { questions: Question[] }
 

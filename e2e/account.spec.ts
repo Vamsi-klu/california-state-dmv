@@ -1,6 +1,8 @@
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
-import { freshState, record } from '../src/lib/engine'
+import { RULES } from '../src/data'
+import { freshState, record, rulesForDay } from '../src/lib/engine'
+import { APP } from '../src/lib/version'
 import { PASSWORD, answerFour, newName, ownAddress, problems, readCards, saved, signIn } from './helpers'
 
 const logIn = async (page: Page, username: string, password = PASSWORD) => {
@@ -8,7 +10,39 @@ const logIn = async (page: Page, username: string, password = PASSWORD) => {
   await page.getByLabel('Password', { exact: true }).fill(password)
   await page.getByRole('button', { name: 'Log in', exact: true }).click()
 }
-const settled = (page: Page) => expect.poll(() => page.evaluate(() => { const { id } = JSON.parse(localStorage.getItem('trip:who')!); return [localStorage.getItem(`trip:${id}:dirty`), localStorage.getItem(`trip:${id}:events`)] }), { timeout: 15_000 }).toEqual([null, '[]'])
+const settled = (page: Page) => expect.poll(() => page.evaluate((app) => { const { id } = JSON.parse(localStorage.getItem('trip:who')!); return [localStorage.getItem(`trip:${id}:dirty:${app}`), localStorage.getItem(`trip:${id}:events`)] }, APP), { timeout: 15_000 }).toEqual([null, '[]'])
+
+test('a page from before an update says so when someone logs out', async ({ page }) => {
+  await signIn(page, { ...freshState(), reason: 'Muir Woods' })
+  await page.goto('/')
+  await expect(page.getByText('Muir Woods')).toBeVisible()
+  await settled(page)
+  await page.route('**/api/sync', (r) => r.fulfill({ status: 426, json: { error: 'This page is out of date. Reload it to go on.', code: 'old' } }))
+  await page.getByRole('button', { name: 'Change', exact: true }).click()
+  await page.getByLabel('Where you will drive first').fill('Lake Tahoe')
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await page.locator('.log-out').click()
+  await expect(page.getByRole('dialog')).toContainText('The app was updated since you opened this page. Reload it, then log out.')
+  /* The new page goes on with what the old one could not send. */
+  await page.unroute('**/api/sync')
+  await page.getByRole('dialog').getByRole('button', { name: 'Reload' }).click()
+  await expect(page.getByText('Lake Tahoe')).toBeVisible()
+  await settled(page)
+})
+
+test('logging out first sends what a page from before an update could not save', async ({ page }) => {
+  const username = await signIn(page, freshState())
+  await page.goto('/')
+  await expect(page.getByText(`0 of ${RULES.length} rules known`)).toBeVisible()
+  await settled(page)
+  /* That page is still open in another tab, and keeps its work under the names it knows. */
+  const { app: _, ...old } = record(freshState(), 's-stop-1', true, '2026-12-21', 'quiz')
+  await page.evaluate((state) => { const { id } = JSON.parse(localStorage.getItem('trip:who')!); localStorage.setItem(`trip:${id}:state`, JSON.stringify(state)); localStorage.setItem(`trip:${id}:dirty`, '1') }, old)
+  await page.locator('.log-out').click()
+  await expect(page.getByRole('button', { name: 'Forgot password' })).toBeVisible()
+  await logIn(page, username)
+  await expect(page.getByText(`1 of ${RULES.length} rules known`)).toBeVisible()
+})
 
 test('create an account with the progress on this device, log out, and log back in', async ({ page }) => {
   await ownAddress(page)
@@ -45,7 +79,7 @@ test('create an account with the progress on this device, log out, and log back 
   await expect(page.getByRole('alert')).toHaveText('That username and password do not match.')
   await logIn(page, username)
   await expect(page.getByText('Big Bear with my sister')).toBeVisible()
-  await expect(page.getByText('1 of 96 rules known')).toBeVisible()
+  await expect(page.getByText(`1 of ${RULES.length} rules known`)).toBeVisible()
 })
 
 test('forgot password: the recovery code sets a new one', async ({ page }) => {
@@ -79,13 +113,13 @@ test('progress follows the account, and work done offline is not lost', async ({
   await ownAddress(laptop)
   await laptop.goto('/')
   await logIn(laptop, username)
-  await expect(laptop.getByText('32 rules left today')).toBeVisible()
+  await expect(laptop.getByText(`${rulesForDay(1).length} rules left today`)).toBeVisible()
   expect((await saved(laptop)).session!.learned).toBe(4)
 
   await page.context().setOffline(true)
   await answerFour(page, () => true)
-  await expect(page.getByRole('heading', { name: '4 down, 28 to go' })).toBeVisible()
-  await laptop.getByLabel('Where you will drive first').fill('Monterey')
+  await expect(page.getByRole('heading', { name: `4 down, ${rulesForDay(1).length - 4} to go` })).toBeVisible()
+  await laptop.getByLabel('Where you will drive first').fill('Catalina')
   await laptop.getByRole('button', { name: 'Save' }).click()
   await settled(laptop)
 
@@ -93,9 +127,49 @@ test('progress follows the account, and work done offline is not lost', async ({
   await page.evaluate(() => dispatchEvent(new Event('online')))
   await settled(page)
   await laptop.reload()
-  await expect(laptop.getByText('28 rules left today')).toBeVisible()
-  await expect(laptop.getByText('Monterey')).toBeVisible()
+  await expect(laptop.getByText(`${rulesForDay(1).length - 4} rules left today`)).toBeVisible()
+  await expect(laptop.getByText('Catalina')).toBeVisible()
   await second.close()
+})
+
+test('a slow reply from the server does not undo what was done in the meantime', async ({ page }) => {
+  await signIn(page, freshState())
+  await page.goto('/')
+  await expect(page.getByRole('button', { name: 'Start day 1' })).toBeVisible()
+  await settled(page)
+  /* The page looks for news when someone comes back to it. This time the reply with the progress as it was then takes long. */
+  let letGo = () => {}
+  const held = new Promise<void>((ok) => { letGo = ok })
+  const asked = new Promise<void>((ok) => void page.route('**/api/me', async (route) => { const response = await route.fetch(); ok(); await held; await route.fulfill({ response }) }))
+  await page.evaluate(() => { const now = Date.now.bind(Date); Date.now = () => now() + 60_000; document.dispatchEvent(new Event('visibilitychange')) })
+  await asked
+  await page.getByRole('button', { name: 'Start day 1' }).click()
+  await readCards(page)
+  await settled(page)
+  const id = await page.locator('[data-q]').getAttribute('data-q'), late = page.waitForResponse('**/api/me')
+  letGo()
+  await late
+  await page.waitForTimeout(500)
+  await expect(page.locator(`[data-q="${id}"]`)).toBeVisible()
+  expect((await saved(page)).session!.learned).toBe(4)
+})
+
+test('two saves that cross, as around a reload, are put together', async ({ page }) => {
+  await signIn(page, freshState())
+  await page.goto('/')
+  await expect(page.getByRole('button', { name: 'Start day 1' })).toBeVisible()
+  await settled(page)
+  const base = test.info().project.use.baseURL!, headers = { origin: base, 'x-app': String(APP) }
+  const me = async () => (await page.request.get(`${base}/api/me`, { headers })).json()
+  /* What a page sent while it was being closed arrives only now, after the new page has asked for the progress. */
+  const { state, rev } = await me()
+  expect((await page.request.post(`${base}/api/sync`, { data: { events: [], rev, state: { ...state, reason: 'Half Dome' } }, headers })).status()).toBe(200)
+  const refused = page.waitForResponse((r) => r.url().endsWith('/api/sync') && r.status() === 409)
+  await page.getByRole('button', { name: 'Start day 1' }).click()
+  await page.getByRole('button', { name: 'Next rule' }).click()
+  await refused
+  await settled(page)
+  expect((await me()).state).toMatchObject({ reason: 'Half Dome', session: { kind: 'study', day: 1, learned: 1 } })
 })
 
 test('the activity page lists what happened, with filters', async ({ page }) => {
@@ -141,13 +215,13 @@ test('an ended login keeps unsaved progress and picks it up again', async ({ pag
 test('start over clears every device, and deleting the account removes it', async ({ page, browser }) => {
   const username = await signIn(page, record(freshState(), 's-stop-1', true, '2026-12-21', 'quiz'))
   await page.goto('/')
-  await expect(page.getByText('1 of 96 rules known')).toBeVisible()
+  await expect(page.getByText(`1 of ${RULES.length} rules known`)).toBeVisible()
   const second = await browser.newContext({ baseURL: test.info().project.use.baseURL })
   const other = await second.newPage()
   await ownAddress(other)
   await other.goto('/')
   await logIn(other, username)
-  await expect(other.getByText('1 of 96 rules known')).toBeVisible()
+  await expect(other.getByText(`1 of ${RULES.length} rules known`)).toBeVisible()
   await page.getByLabel('Where you will drive first').fill('Catalina ferry')
   await page.getByRole('button', { name: 'Save' }).click()
   await settled(page)
@@ -159,7 +233,7 @@ test('start over clears every device, and deleting the account removes it', asyn
   await page.getByRole('button', { name: 'Yes, clear all progress' }).click()
   await settled(page)
   await other.reload()
-  await expect(other.getByText('0 of 96 rules known')).toBeVisible()
+  await expect(other.getByText(`0 of ${RULES.length} rules known`)).toBeVisible()
 
   await page.getByRole('button', { name: 'Delete account' }).click()
   await page.getByLabel('Your password').fill(PASSWORD)

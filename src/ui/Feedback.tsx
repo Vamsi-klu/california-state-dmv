@@ -20,7 +20,7 @@ interface Props {
   given?: string
   run?: number
   note?: string
-  /** For questions from the 20 practice tests, what they are about. The others teach one of the 96 rules. */
+  /** For questions from the 20 practice tests, what they are about. The others teach one of the plan's rules. */
   fact?: Fact
   children?: ReactNode
   next: string
@@ -31,12 +31,13 @@ interface Props {
 export const Feedback = ({ q, ok, given, run = 0, note, fact, children, next, onNext, onBack }: Props) => {
   const rule = fact ? undefined : CONCEPT.get(q.concept)
   const fresh = useFresh()
-  const btn = useRef<HTMLButtonElement>(null)
-  useEffect(() => { btn.current?.focus({ preventScroll: true }) }, [q.id])
+  const btn = useRef<HTMLButtonElement>(null), panel = useRef<HTMLElement>(null)
+  /* On a small phone a long explanation scrolls inside the panel. The next one starts at its top again. */
+  useEffect(() => { btn.current?.focus({ preventScroll: true }); panel.current!.scrollTop = 0 }, [q.id])
   const picture = pictureOf(q)
   const title = ok ? (run >= 3 ? `${run} in a row.` : RIGHT[q.id.length % RIGHT.length]) : 'Not this time.'
   return (
-    <section className={`feedback ${ok ? 'ok' : 'miss'} ${showsAnswer(q) ? 'below' : ''} ${fresh}`} aria-live="polite">
+    <section ref={panel} className={`feedback ${ok ? 'ok' : 'miss'} ${showsAnswer(q) ? 'below' : ''} ${fresh}`} aria-live="polite">
       <div id="feedback-body">
         {!ok && picture && <div className="again"><VisualView v={picture} /></div>}
         <h2>{title}</h2>

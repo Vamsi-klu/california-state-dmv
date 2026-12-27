@@ -1,5 +1,5 @@
-import { keepBest } from './engine'
-import type { ConceptState, State } from './engine'
+import { BLOCK, keepBest } from './engine'
+import type { ConceptState, State, StopId } from './engine'
 
 /** Combines progress from two devices so that neither one's work is lost. Settings come from `mine`, except the pause on measuring: there the latest choice counts everywhere. */
 export const mergeStates = (mine: State, theirs: State): State => {
@@ -17,7 +17,9 @@ export const mergeStates = (mine: State, theirs: State): State => {
   const asked = { ...theirs.asked }
   for (const [id, n] of Object.entries(mine.asked)) asked[id] = Math.max(n, asked[id] ?? 0)
 
+  /* A study day can open again for new rules. The result that covers more of them counts. */
   const days = { ...theirs.days, ...mine.days }
+  for (const [day, r] of Object.entries(theirs.days)) if (r.total > days[Number(day) as StopId]!.total) days[Number(day) as StopId] = r
   const key = (e: State['exams'][number]) => `${e.on}|${e.right}|${e.total}`
   const exams = [...mine.exams]
   const left = mine.exams.map(key)
@@ -33,8 +35,11 @@ export const mergeStates = (mine: State, theirs: State): State => {
   const drillDone = [mine.drillDone, theirs.drillDone].sort().filter((x) => x !== undefined).at(-1)
   const drill = [mine.drill, theirs.drill].filter((d) => d !== undefined).filter((d) => !drillDone || (d.at ?? '') > drillDone).sort((x, y) => (y.at ?? '').localeCompare(x.at ?? '') || y.marks.length - x.marks.length)[0]
 
-  const size = (s?: State['session']) => (s ? Object.keys(s.answers).length + (s.learned ?? 0) : -1)
-  const open = [mine.session, theirs.session?.day ? theirs.session : undefined].filter((s) => s && !(s.day && days[s.day]))
+  /* How much was done in it. A card of the revision day has four rules. */
+  const size = (s?: State['session']) => (s ? Object.keys(s.answers).length + (s.learned ?? 0) * (s.kind === 'review' ? BLOCK : 1) : -1)
+  /* When the other device finished that day in the meantime, a session is over. Its own result from before, for a day that got new rules, does not end it. */
+  const ended = (s: State) => !!s.session?.day && days[s.session.day]?.total !== s.days[s.session.day]?.total
+  const open = [mine, theirs].filter((s) => s.session && (s === mine || s.session.day) && !ended(s)).map((s) => s.session)
   const session = open.sort((x, y) => size(y) - size(x))[0]
 
   return {

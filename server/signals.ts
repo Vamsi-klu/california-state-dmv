@@ -25,6 +25,7 @@ const yes: Read = (v) => (typeof v === 'boolean' ? v : undefined)
 const ID = /^[\w.-]{1,60}$/
 const WORD = /^[a-z][a-z0-9-]{0,23}$/
 const DAY_MS = whole(86_400_000)
+const RULES: Read = (v) => (Array.isArray(v) && v.length > 0 && v.length <= 8 && v.every((x) => typeof x === 'string' && ID.test(x)) ? v : undefined)
 const COUNT = whole(10_000)
 const SHARE = real(0, 1)
 const SCORE = real(-100, 100)
@@ -54,6 +55,7 @@ const FIELDS: Field[] = [
   f('hard', 'hard', 'boolean', yes, { or: false }),
   f('taught', 'taught', 'boolean', yes, { or: false }),
   f('shown', 'shown_s', 'integer', whole(1_000_000_000)),
+  f('card', 'card_rules', 'text[]', RULES),
   f('ok', 'ok', 'boolean', yes, must),
   f('given', 'given', 'text', text(300), { or: '' }),
   f('guessed', 'guessed', 'boolean', yes, { or: false }),

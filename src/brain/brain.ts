@@ -17,8 +17,10 @@ export const SLIP: Record<Kind, number> = { mc: 0.1, verdict: 0.11, dial: 0.15, 
 /** Exam-level questions offer mistakes that people really make: a guess is right less often by this much, and a slip happens more often by half of it. */
 const TRAP = 0.06
 const lucky = (kind: Kind, hard = false): number => GUESS[kind] - (hard ? TRAP : 0)
-/** In the real exam people are fresh and careful, so they slip less. */
-export const EXAM_SLIP = 0.07
+/** In the real exam people are fresh and careful, which saves them this much. */
+const CALM = 0.03
+/** Chance of missing something known in the real exam. `care` says how careless someone is, as in `Brain.care`. */
+export const examSlip = (care: number): number => clamp(SLIP.mc * Math.exp(care) - CALM, 0.02, 0.3)
 /** How well one explanation sticks with most people, on a logit scale: about 8 in 10. */
 const STICK = 1.6
 /** Each earlier miss of the same thing takes this much off. */
@@ -27,7 +29,7 @@ const HARD = 0.5
  * Forecasts are off by more than the known uncertainties explain, and more so after many answers. This is how much wider the likely range is made: [answers, its lower side, its upper side].
  * Learners unlike the made-up ones from training mostly turn out weaker than forecast, so the lower side gets more room. Measured on both groups of made-up learners, see scripts/train.
  */
-const DOUBT = [[0, 1, 1], [60, 1.6, 1.25], [130, 1.75, 1.3], [200, 1.85, 1.35], [450, 2.2, 1.5]] as const
+const DOUBT = [[0, 1, 1], [60, 1.6, 1.25], [130, 2, 1.3], [200, 2.6, 1.4], [300, 3, 1.5], [450, 3.2, 1.6]] as const
 const doubt = (n: number, side: 1 | 2): number => {
   const i = DOUBT.findIndex(([from]) => from > n)
   if (i < 0) return DOUBT[DOUBT.length - 1][side]
@@ -40,6 +42,8 @@ const PRIOR = { ability: 0.8, topic: 0.45, keep: 0.4, learn: 0.4, care: 0.25, pa
 const TIRED = { slow: 0.6, usual: 0.2, limit: 4.6 }
 /** Seconds between a rule card and its question when nobody measured them. It is about a minute in the plan and nothing in coaching. A small number, because more would give a right answer too much credit. */
 const SHOWN = 20
+/** Two answers can disagree by this many milliseconds on when the same card was read, because each counts from when it was given. */
+const SAME = 30_000
 /** Usual time in seconds to answer, apart from reading. */
 const THINK: Record<Kind, number> = { mc: 3.2, verdict: 2.6, dial: 5, order: 9, tap: 3.8, wheels: 5, pick: 3.2 }
 
@@ -51,7 +55,7 @@ export type Expert = (typeof EXPERTS)[number]
 export interface Answer {
   /** The moment it was answered. */
   at: number
-  /** A fact id, or a rule id from the seven-day plan. */
+  /** A fact id, or a rule id from the plan. */
   about: string
   q: string
   kind: Kind
@@ -80,6 +84,8 @@ export interface Answer {
   taught?: boolean
   /** Seconds from reading the rule until the question came on screen, when that was in the same visit. */
   shown?: number
+  /** The other rules on the revision card before it. They get no question, so this is how the instructor hears that they were read again. */
+  card?: string[]
 }
 
 /** What is known about one unit. */
@@ -295,8 +301,24 @@ export class Brain {
   }
   /** A unit when its question comes up, after its rule card was read `gap` seconds before. New things fade fast, so minutes already count. */
   private card(i: number, at: number, gap: number): Part[] {
-    const t = this.traces[i], days = Math.min(this.days(gap * 1000), t ? this.days(at - t.at) : Infinity), before = [this.start(i, at - days * DAY)]
+    const t = this.traces[i]
+    /* A question since then, or the revision card itself, has counted that reading already. */
+    if (gap && t && t.at > at - gap * 1000 - SAME) return [this.start(i, at)]
+    const days = Math.min(this.days(gap * 1000), t ? this.days(at - t.at) : Infinity), before = [this.start(i, at - days * DAY)]
     return this.practice(before, this.comes(before), 3, this.sticks(undefined, t ? t.n - t.r : 0)).map((x) => ({ ...x, days: x.days + days }))
+  }
+  /** A rule was read again on a revision card and gets no question. That is practice for everything in it that came up before. What never did stays new. */
+  private reread(rule: string, at: number, test: number) {
+    const left = this.days(test - at)
+    for (const i of this.unitsOf(rule)) {
+      const t = this.traces[i]
+      /* Something practiced later than this, on another device for example, has the last word. */
+      if (!t || at <= t.at) continue
+      const before = this.start(i, at), came = this.comes([before])
+      const { k, m, by } = this.merge(this.practice([before], came, 3, this.sticks(undefined, t.n - t.r)), left, before.w * this.holds(before.m, before.days + left))
+      /* From here on, what is remembered says nothing about the strategy that asked last. */
+      this.traces[i] = { ...t, m: { long: tidy(m.long), short: tidy(m.short), d: tidy(m.d) }, k: tidy(k), was: tidy(came[0]), at, by: tidy(by), move: -1 }
+    }
   }
   /** One chance and one memory that stand for all parts. They are right on test day, in `left` days. The chance on that day will not be below `least`. */
   private merge(parts: Part[], left: number, least: number): Pick<Trace, 'k' | 'm' | 'by'> {
@@ -371,6 +393,8 @@ export class Brain {
     const last = this.sitting.last, late = a.at < last, gap = last ? Math.max(0, a.at - last) : 0, fresh = !this.traces[units[0]]
     if (!this.born || (late && a.at < this.born && this.born - a.at < 90 * DAY)) this.born = a.at
     if (a.at - last > SITTING_GAP) this.sitting = { start: a.at, last: a.at, n: 0, right: 0, z: 0, dip: 0, run: 0, slump: 0 }
+
+    for (const rule of a.card ?? []) this.reread(rule, a.at - seconds(a) * 1000, test)
 
     /* 1. Every model commits to a prediction before the answer counts. A question about a rule is about one of its facts, so the average counts. */
     const views = units.map((i) => this.view(i, a.at, a.kind, !!a.hard, a.hour)), q = views.length > 1 ? views[0].map((_, j) => mean(views.map((v) => v[j]))) : views[0]
@@ -572,7 +596,7 @@ export class Brain {
     for (let d = 0; d < draws; d++) {
       /* The same dice every time, so the forecast moves only when the learner does. */
       const [person, keep, care, learn] = [this.ability, this.keep, this.care, this.learn].map((x, k) => dice[k][d] * Math.sqrt(x.v))
-      const span = 1 - g - Math.min(0.3, EXAM_SLIP * Math.exp(this.care.mean - this.care.v / 2 + care))
+      const span = 1 - g - examSlip(this.care.mean - this.care.v / 2 + care)
       this.topics.forEach((t, k) => { topics[k] = person + dice[4 + k][d] * Math.sqrt(t.v) })
       units.forEach((u, i) => {
         const t = this.traces[i], luck = r()

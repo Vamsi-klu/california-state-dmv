@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { CONCEPT, QUESTION, TOPIC_NAME } from '../data'
 import { useTrack } from '../lib/account'
-import { answerText, passed, planFor, sessionScore, topicScores } from '../lib/engine'
+import { DAYS, answerText, askedThen, dayNumber, isTest, passed, planFor, sessionScore, topicScores } from '../lib/engine'
 import type { Session } from '../lib/engine'
 import { mistakesText } from '../lib/share'
 import { play } from '../lib/sound'
@@ -14,14 +14,14 @@ interface Props { session: Session; /** Mistakes still waiting for coaching. */ 
 
 export const Result = ({ session: ses, waiting, onCoach, onHome }: Props) => {
   const { right, total, missed } = sessionScore(ses)
-  const test = ses.kind !== 'study'
+  const test = isTest(ses)
   const pass = passed({ right, total })
   const need = Math.ceil(total * 0.8)
   const [copyState, setCopyState] = useState<'' | 'ok' | 'fail'>('')
   const heading = useReadFirst()
   const track = useTrack()
   useEffect(() => { if (!test || pass) play('finish') }, [test, pass])
-  const title = test ? (pass ? 'You passed' : 'Not a pass yet') : `Day ${ses.day} done`
+  const title = test ? (pass ? 'You passed' : 'Not a pass yet') : ses.kind === 'review' ? 'Revision done' : `Day ${dayNumber(ses.day!)} done`
   const line = test
     ? pass
       ? right / total >= 0.9 ? `${right} of ${total}. You needed ${need}. That is a comfortable margin.` : `${right} of ${total}. You needed ${need}. It counts, but build a bigger cushion before the real one.`
@@ -37,7 +37,7 @@ export const Result = ({ session: ses, waiting, onCoach, onHome }: Props) => {
       <div className="result-text">
         <h1 ref={heading} tabIndex={-1}>{title}</h1>
         <p>{line}</p>
-        {ses.day === 7 && pass && <p>That is all seven stops. Book your test while it is fresh.</p>}
+        {ses.day === DAYS[DAYS.length - 1].day && pass && <p>That was the last stop. Book your test while it is fresh.</p>}
         <div className="actions">
           {waiting > 0 && <button type="button" className="go" onClick={onCoach}>Coach me on {waiting === 1 ? 'my mistake' : `my ${waiting} mistakes`}</button>}
           <button type="button" className={waiting > 0 ? 'quiet' : 'go'} onClick={onHome}>{waiting > 0 ? 'Later' : 'Back to the route'}</button>
@@ -57,7 +57,7 @@ export const Result = ({ session: ses, waiting, onCoach, onHome }: Props) => {
           <ul>{missed.map((id) => { const q = QUESTION.get(id)!; const r = CONCEPT.get(q.concept)!; return (
             <li key={id}>
               <h3>{q.q}</h3>
-              {ses.given[id] && q.kind !== 'order' && <p className="picked"><span>You picked</span> {ses.given[id]}</p>}
+              {ses.given[id] && q.kind !== 'order' && askedThen(id, ses.given[id]) && <p className="picked"><span>You picked</span> {ses.given[id]}</p>}
               <p className="correct"><span>Right answer</span> {answerText(q)}</p>
               <Explain text={q.why ?? r.hook} />
               <p><HandbookLink page={r.page} /></p>

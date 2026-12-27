@@ -38,7 +38,7 @@ export interface Signal {
   /** The learner's "Start over" count at that moment. */
   epoch: number
   at: string
-  /** A fact id from the 20 tests, or a rule id from the seven-day plan. */
+  /** A fact id from the 20 tests, or a rule id from the plan. */
   about: string
   q: string
   kind: string
@@ -54,6 +54,8 @@ export interface Signal {
   taught: boolean
   /** Seconds between the two. */
   shown?: number
+  /** The other rules on the revision card before it, which get no question. */
+  card?: string[]
   /** The learner said it was a guess. */
   guessed: boolean
   /* How it was answered. Missing when the learner paused this. */
@@ -75,7 +77,7 @@ export interface Signal {
   weekday: number
   /** Place in the sitting, from 1. */
   pos: number
-  /** Seconds since this was last asked. */
+  /** Seconds since this last came up. */
   gap?: number
   /* What the models said before the answer: chance of a right answer. */
   p?: number

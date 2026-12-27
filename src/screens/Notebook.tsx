@@ -69,7 +69,7 @@ export const Notebook = ({ state, today, bank, bankError, onRetry, onFix, onPrac
         <div className="actions"><button type="button" className="go" onClick={onPractice}>{missed.length > 20 ? 'Practice 20 of these' : 'Practice these'}</button></div>
         <ul className="fact-rows">{missed.map((f) => <FactRow key={f.id} f={f} />)}</ul>
       </section>}
-      {back.length > 0 && <section><h2>Fixed, one check left</h2><p>These come back once in a later test.</p>{back.map((r) => <Row key={r.id} r={r} />)}</section>}
+      {back.length > 0 && <section><h2>One check left</h2><p>Mistakes you fixed, and rules you were not sure of on the revision day. They come back in the next tests.</p>{back.map((r) => <Row key={r.id} r={r} />)}</section>}
       {solid.length > 0 && <section><h2>You know these ({solid.length})</h2>{solid.map((r) => <Row key={r.id} r={r} />)}</section>}
       {fresh.length > 0 && <section><h2>Not seen yet ({fresh.length})</h2>{fresh.map((r) => <Row key={r.id} r={r} />)}</section>}
     </main>

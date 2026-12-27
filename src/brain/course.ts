@@ -20,7 +20,7 @@ export interface Course {
   index: Map<string, number>
   /** The units behind the 36 questions of each of the 20 tests. */
   tests: number[][]
-  /** Units that an answer about one of the 96 rules says something about. */
+  /** Units that an answer about a rule of the plan says something about. */
   rules: Map<string, number[]>
 }
 

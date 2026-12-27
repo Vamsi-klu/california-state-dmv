@@ -6,7 +6,6 @@ import { seeded } from '../../src/brain/rand.ts'
 import { Learner, anyQuestion } from '../../src/brain/sim.ts'
 import type { World } from '../../src/brain/sim.ts'
 import type { Question } from '../../src/data/index.ts'
-import type { DayNo } from '../../src/lib/engine.ts'
 import type { App } from './app.ts'
 
 /** What the instructor said after one day of the plan, and what was true. */
@@ -15,7 +14,7 @@ export interface On {
   world?: World
   brain?: Brain
   answer?: (a: Answer, b: Brain, who: Learner, test: number) => void
-  /** Leaves `shown` out, as when the learner paused the measuring, or `taught` as well, as before they existed. */
+  /** Leaves `shown` and `card` out, as when the learner paused the measuring, or `taught` as well, as before they existed. */
   hide?: 'shown' | 'both'
   /** Minutes of driving after each day of the plan, with strategies picked at random. For training. */
   drive?: number
@@ -27,24 +26,30 @@ const spot = (id: string, n: number) => { let h = 7; for (const c of id) h = (h 
 const letters = (q: Question) => q.q.length + (q.kind === 'mc' ? q.a.join('').length : q.kind === 'order' ? q.steps.join('').length : 0)
 
 /**
- * One made-up learner does the seven-day plan: three days of cards and questions, then four tests, with the coaching for every mistake.
+ * One made-up learner does the plan: three days of cards and questions, a day of revision, then four tests, with the coaching for every mistake.
  * The app's own engine decides what comes when. The exam is the day after.
  */
 export const week = ({ engine: E, data }: App, course: Course, seed: number, on: On = {}): Look[] => {
-  const who = new Learner(course, seeded(seed), on.world), r = seeded(seed ^ 0x3c6ef372), brain = on.brain ?? new Brain(course, undefined, true), test = START + 7 * DAY
+  const who = new Learner(course, seeded(seed), on.world), r = seeded(seed ^ 0x3c6ef372), brain = on.brain ?? new Brain(course, undefined, true), test = START + E.DAYS.length * DAY
   /* People differ in how long they read a card, and in whether they go over the mistakes right away or the next day. */
   const reading = 8000 + 12_000 * r(), atOnce = r() < 0.7, looks: Look[] = [], cards = new Map<string, number>()
   const driver = on.drive ? new Coach(brain, undefined, seeded(seed ^ 0x51ed270b)) : undefined
   let state = E.freshState(), at = START, today = ''
 
   const read = (rule: string) => { at += reading * (0.7 + 0.6 * r()); who.read(course.rules.get(rule) ?? [], at); cards.set(rule, at) }
-  const ask = (q: Question, where: 'study' | 'test' | 'exam' | 'coaching'): boolean => {
+  /** Says each rule on a review card from memory, then reads it, faster than the first time. Most of what did not come to mind gets marked. The app only sees when the card is done. */
+  const review = (rules: string[]) => {
+    const unsure = rules.filter((rule) => { at += reading * (0.35 + 0.3 * r()); return !who.read(course.rules.get(rule) ?? [], at) && r() < 0.8 })
+    for (const rule of rules) cards.set(rule, at)
+    return unsure
+  }
+  const ask = (q: Question, where: 'study' | 'review' | 'test' | 'exam' | 'coaching', also?: string[]): boolean => {
     at += 600
-    const units = course.rules.get(q.concept)!, silent = where !== 'study' && where !== 'coaching', kind: Kind = silent && q.kind === 'dial' ? 'mc' : q.kind
-    const card = cards.get(q.concept), shown = where === 'coaching' ? 0 : card === undefined ? undefined : Math.round((at - card) / 1000), taught = shown === undefined ? where === 'study' : shown < 1800
+    const units = course.rules.get(q.concept)!, silent = where === 'test' || where === 'exam', kind: Kind = silent && q.kind === 'dial' ? 'mc' : q.kind
+    const card = cards.get(q.concept), shown = where === 'coaching' ? 0 : card === undefined ? undefined : Math.round((at - card) / 1000), taught = shown === undefined ? where === 'study' || where === 'review' : shown < 1800
     const got = { ...who.answer(units[spot(q.id, units.length)], kind, letters(q), at, false, { hard: q.hard, silent }), guessed: false }
     at += got.ms
-    const a: Answer = { at, about: q.concept, q: q.id, kind, hard: !!q.hard, chars: letters(q), hour: (new Date(at).getUTCHours() + 16) % 24, silent, ...got, ...(silent ? { dwell: undefined } : {}), ...(on.hide === 'both' ? {} : { taught }), ...(on.hide || shown === undefined ? {} : { shown }) }
+    const a: Answer = { at, about: q.concept, q: q.id, kind, hard: !!q.hard, chars: letters(q), hour: (new Date(at).getUTCHours() + 16) % 24, silent, ...got, ...(silent ? { dwell: undefined } : {}), ...(on.hide === 'both' ? {} : { taught }), ...(on.hide || shown === undefined ? {} : { shown }), ...(on.hide || !also ? {} : { card: also }) }
     brain.observe(a, test)
     on.answer?.(a, brain, who, test)
     at += got.dwell + 800
@@ -61,16 +66,17 @@ export const week = ({ engine: E, data }: App, course: Course, seed: number, on:
     }
   }
 
-  for (let day = 1; day <= 7; day++) {
-    today = E.addDays('2027-01-04', day - 1)
-    at = START + (day - 1) * DAY + 120 * MINUTE * r()
+  for (const [i, { day }] of E.DAYS.entries()) {
+    today = E.addDays('2027-01-04', i)
+    at = START + i * DAY + 120 * MINUTE * r()
     who.sit(at)
     coach(E.openingLesson(state, today))
-    state = E.startDay(state, day as DayNo, today, r)
-    for (let ses = state.session!; ses.idx < ses.items.length; ses = state.session!) {
-      const card = E.studyCard(ses)
+    state = E.startDay(state, day, today, r)
+    for (let ses = state.session!; !E.sessionOver(ses); ses = state.session!) {
+      const card = E.studyCard(ses), page = E.reviewCard(ses)
       if (card) { read(card.rule); state = E.markStudied(state, today); continue }
-      state = E.advance(E.answer(state, ask(data.QUESTION.get(ses.items[ses.idx])!, ses.kind), today, ''))
+      if (page !== undefined) { state = E.markReviewed(state, review(E.reviewRules(ses, page)), today, r); continue }
+      state = E.advance(E.answer(state, ask(data.QUESTION.get(ses.items[ses.idx])!, ses.kind, E.alsoRead(ses)), today, ''))
     }
     state = E.finishSession(state, today)
     if (atOnce) coach(E.lessonQueue(state, today, true))
@@ -84,7 +90,7 @@ export const week = ({ engine: E, data }: App, course: Course, seed: number, on:
       on.answer?.(a, brain, who, test)
       at += got.dwell + 800
     }
-    looks.push({ day, answers: brain.n, said: brain.exam(test, NEED), true: who.exam(test, NEED) })
+    looks.push({ day: i + 1, answers: brain.n, said: brain.exam(test, NEED), true: who.exam(test, NEED) })
   }
   return looks
 }

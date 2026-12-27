@@ -1,4 +1,5 @@
 import { waitUntil } from '@vercel/functions'
+import { APP } from '../src/lib/version.js'
 import { getDb, together } from './db.js'
 import type { Db } from './db.js'
 import { cleanEvent } from './events.js'
@@ -137,6 +138,15 @@ const openSession = async (userId: string, db: Db = getDb()): Promise<string> =>
 
 const view = (u: Pick<FullUser, 'id' | 'username' | 'state' | 'state_rev'>) => ({ user: { id: u.id, username: u.username }, state: u.state ?? null, rev: u.state_rev })
 
+/** The version of the page that asks. Before there were versions it was 1. */
+const pageOf = (req: Request): number => Number(req.headers.get('x-app')) || 1
+const outdated = () => new Stop(426, 'old', 'This page is out of date. Reload it to go on.')
+/** Progress saved by the updated app is not for a page from before the update. It would drop what it does not know and show the rest wrong. */
+const onlyIfCurrent = (req: Request, state: unknown) => {
+  const by = (state as { app?: unknown } | null)?.app
+  if (typeof by === 'number' && Math.min(by, APP) > pageOf(req)) throw outdated()
+}
+
 /** The cookie belongs to the whole browser. A page that is still open from before someone else logged in must not act for them, so pages say whose they are. */
 const otherUser = (req: Request, id: string): boolean => { const page = req.headers.get('x-user'); return !!page && page !== id }
 
@@ -260,6 +270,7 @@ const login: Action = async (req) => {
     if (user) await log(user.id, 'login_failed')
     throw new Stop(401, 'wrong', 'That username and password do not match.')
   }
+  onlyIfCurrent(req, user.state)
   const token = newToken()
   const { rows: [meta] } = await db.query<{ bank_version: string | null }>(
     `with s as (
@@ -291,6 +302,7 @@ const recover: Action = async (req) => {
   if (!user || !sameText(recoveryKey(text(b.code)), user.recovery_hash)) throw new Stop(401, 'wrong', 'That username and recovery code do not match.')
   const problem = passwordProblem(password, user.username)
   if (problem) throw new Stop(400, 'invalid', problem)
+  onlyIfCurrent(req, user.state)
   const code = newRecoveryCode()
   const [passwordHash, rKey] = [await hashPassword(password), recoveryKey(code)]
   const token = await together(async (db) => {
@@ -309,10 +321,13 @@ const me: Action = async (req) => {
     throw new Stop(401, 'signed_out', 'Log in to continue.')
   }
   const { user, headers } = await requireUser(req, 'state')
+  onlyIfCurrent(req, user.state)
   return reply(200, view(user), headers)
 }
 
 const logout: Action = async (req) => {
+  /* Logging out empties the browser. A page from before an update does not know the unsent work of a newer one in there, so it is reloaded first. */
+  if (pageOf(req) < APP) throw outdated()
   const b = await readBody(req)
   const token = readCookie(req)
   if (token) {
@@ -375,7 +390,13 @@ const deleteAccount: Action = async (req) => {
   return reply(200, { ok: true }, { 'set-cookie': cookie('', 0) })
 }
 
-/** Saves the log first, then progress. If another device saved newer progress, sends that back to be combined. */
+/** The version of the app that saved this progress. Before there were versions it was 1. After a rollback it can be newer than this server, and then the pages of this version have to do. */
+const SAVED_BY = `least(coalesce(case when jsonb_typeof(state->'app') = 'number' then (state->>'app')::numeric end, 1), ${APP})`
+
+/**
+ * Saves the log first, then progress. If another device saved newer progress, sends that back to be combined.
+ * A page that was opened before an update drops what it does not know, so it may not replace what the updated app saved. It keeps its own work and adds it after a reload.
+ */
 const sync: Action = async (req) => {
   const { user, headers } = await requireUser(req)
   const b = await readBody(req)
@@ -387,13 +408,14 @@ const sync: Action = async (req) => {
        where (select count(*) from events where user_id = $1 and received_at > now() - interval '1 day') < $3
        on conflict (user_id, client_id) do nothing`, [user.id, JSON.stringify(events), EVENTS_PER_DAY])
   }
-  const state = readState(b.state)
+  const state = readState(b.state), app = pageOf(req)
   if (state === null) return reply(200, { rev: user.state_rev }, headers)
   const { rows } = await getDb().query<{ state_rev: number }>(
-    'update users set state = $3::jsonb, state_rev = state_rev + 1 where id = $1 and state_rev = $2 returning state_rev', [user.id, readRev(b.rev), state])
+    `update users set state = $3::jsonb, state_rev = state_rev + 1 where id = $1 and state_rev = $2 and ${SAVED_BY} <= $4 returning state_rev`, [user.id, readRev(b.rev), state, app])
   if (rows[0]) return reply(200, { rev: rows[0].state_rev }, headers)
-  const now = await getDb().query<FullUser>('select id, username, state, state_rev from users where id = $1', [user.id])
+  const now = await getDb().query<FullUser & { newer: boolean }>(`select id, username, state, state_rev, ${SAVED_BY} > $2 as newer from users where id = $1`, [user.id, app])
   if (!now.rows[0]) throw new Stop(401, 'signed_out', 'Log in to continue.', { clear: true })
+  if (now.rows[0].newer) throw outdated()
   return reply(409, { ...view(now.rows[0]), code: 'newer' }, headers)
 }
 

@@ -102,6 +102,8 @@ create table if not exists answer_signals (
   -- The rule was shown shortly before, and how many seconds before.
   taught boolean not null,
   shown_s integer,
+  -- The other rules on the revision card before it, which get no question.
+  card_rules text[],
   -- The answer.
   ok boolean not null,
   given text not null,
@@ -144,6 +146,7 @@ create table if not exists answer_signals (
   trace jsonb,
   primary key (user_id, visit, seq)
 );
+alter table answer_signals add column if not exists card_rules text[];
 create index if not exists answer_signals_time on answer_signals (user_id, epoch, at);
 create index if not exists answer_signals_user_received on answer_signals (user_id, received_at desc);
 create index if not exists answer_signals_user_at on answer_signals (user_id, at, visit, seq);

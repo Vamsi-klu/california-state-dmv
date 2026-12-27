@@ -6,8 +6,8 @@ import type { Question } from './data'
 import { CONCEPT, QUESTION } from './data'
 import { answerDrill, dropDrill, endDrill, missedDrill, playable, testNumber } from './lib/bank'
 import type { Drill as DrillState } from './lib/bank'
-import { advance, answer, currentDay, dayStatus, finishSession, freshState, lessonQueue, markStudied, openingLesson, pickQuestion, pieces, planFor, record, sessionScore, startDay, startTest, studyCard } from './lib/engine'
-import type { DayNo, Session, State } from './lib/engine'
+import { advance, alsoRead, answer, currentDay, dayNumber, dayStatus, finishSession, freshState, isTest, lessonQueue, markReviewed, markStudied, openingLesson, pickQuestion, pieces, planFor, record, sessionScore, startDay, startTest, studyCard } from './lib/engine'
+import type { StopId, Session, State } from './lib/engine'
 import { useRoute, useToday } from './lib/hooks'
 import type { Route } from './lib/hooks'
 import { factMark, useInstructor, useLiveFollow } from './lib/instructor'
@@ -171,12 +171,12 @@ const Trip = ({ user, onSignedOut }: { user: Account; onSignedOut: (message?: st
   const exit = (r: Route = '') => go(r, true)
   const day = currentDay(state)
 
-  const begin = (d: DayNo) => {
+  const begin = (d: StopId) => {
     if (state.session?.day !== d) { setState((s) => startDay(s, d, today)); track('day_started', { day: d, kind: planFor(d).kind }) }
     go('quiz', route === 'lesson')
   }
   const drive = () => {
-    if (state.session?.day) { patch({ session: { ...state.session, leg: state.session.kind === 'study' ? state.leg : state.session.leg } }); go('quiz'); return }
+    if (state.session?.day) { patch({ session: { ...state.session, leg: isTest(state.session) ? state.session.leg : state.leg } }); go('quiz'); return }
     if (dayStatus(state, day, today) !== 'open') return
     if (openingLesson(state, today).length) go('lesson')
     else begin(day)
@@ -197,7 +197,8 @@ const Trip = ({ user, onSignedOut }: { user: Account; onSignedOut: (message?: st
   const [leaving, setLeaving] = useState(false)
   const logout = async (everywhere: boolean) => {
     const progress = await sendAll(), answers = await core.finish()
-    if (!progress || !answers) throw new ApiError(0, 'You are offline and some progress is not saved yet. Reconnect, then log out.')
+    if (progress === 'old') throw new ApiError(426, 'The app was updated since you opened this page. Reload it, then log out.')
+    if (progress === 'offline' || !answers) throw new ApiError(0, 'You are offline and some progress is not saved yet. Reconnect, then log out.')
     await api('logout', { everywhere })
     forgetDevice(user.id)
     onSignedOut('You are logged out.')
@@ -207,7 +208,8 @@ const Trip = ({ user, onSignedOut }: { user: Account; onSignedOut: (message?: st
     setLeaving(true)
     try { await logout(false) } catch (e) {
       setLeaving(false)
-      setAsk({ title: 'You are still logged in', text: (e as ApiError).message, main: { label: 'Try again', go: () => void logoutNow() }, close: 'Not now' })
+      const { status, message } = e as ApiError
+      setAsk({ title: 'You are still logged in', text: message, main: status === 426 ? { label: 'Reload', go: () => location.reload() } : { label: 'Try again', go: () => void logoutNow() }, close: 'Not now' })
     }
   }
 
@@ -219,10 +221,10 @@ const Trip = ({ user, onSignedOut }: { user: Account; onSignedOut: (message?: st
 
   const pick = useMemo(() => (id: string) => pickQuestion(state, id, 'coach'), [state])
   const waiting = useMemo(() => lessonQueue(state, today, true), [state, today])
-  const logAnswer = (q: Question, ok: boolean, given: string, ms: number, where: string, how: How, pick?: Pick) => {
+  const logAnswer = (q: Question, ok: boolean, given: string, ms: number, where: string, how: How, pick?: Pick, card?: string[]) => {
     /* While measuring is paused, the time stays out of the log too. `signal` tells the server that this answer also comes as a signal. */
     track('answer', { q: q.id, rule: q.concept, ok, given, where, signal: true, ...(state.signals === 'off' ? {} : { ms }) })
-    return core.answered({ q, ok, given, ms, where, how, pick })
+    return core.answered({ q, ok, given, ms, where, how, pick, card })
   }
 
   /* Only one practice is open at a time. Starting or dropping one closes it, so with answers in it ask first. */
@@ -239,7 +241,9 @@ const Trip = ({ user, onSignedOut }: { user: Account; onSignedOut: (message?: st
   const closing = (what: string, done: number, of: number, close: () => void) => setAsk({ title: `Close ${what}?`, text: `${soFar(done, of)} Your answers still count.`, main: { label: 'Close it', go: close }, close: 'Keep it' })
   const closeDrill = () => { const close = () => setState(dropDrill); if (open) closing(name!, open.marks.length, open.items.length, close); else close() }
   const closeExam = () => {
-    const { answers = {}, items = [] } = state.session ?? {}, done = Object.keys(answers).length, close = () => patch({ session: undefined })
+    const { answers = {}, items = [] } = state.session ?? {}, done = Object.keys(answers).length
+    /* While this is asked, another device can have opened a day of the plan. That stays. */
+    const close = () => setState((s) => (s.session?.kind === 'exam' ? { ...s, session: undefined } : s))
     if (done) closing('the practice exam', done, items.length, close); else close()
   }
 
@@ -250,7 +254,8 @@ const Trip = ({ user, onSignedOut }: { user: Account; onSignedOut: (message?: st
       case 'quiz': return (
         <Quiz key={`${ses!.kind}${ses!.day ?? ''}`} session={ses!} reason={state.reason} shown={ses!.day ? pieces(state, ses!.day) : { shown: 0, of: 36 }}
           onStudied={() => { const card = studyCard(ses!); if (card) track('card_read', { rule: card.rule, day: ses!.day }); setState((s) => markStudied(s, today)) }}
-          onAnswer={(ok, given, ms, how) => { logAnswer(QUESTION.get(ses!.items[ses!.idx])!, ok, given, ms, ses!.kind, how); setState((s) => answer(s, ok, today, given)) }}
+          onReviewed={(rules, unsure) => { for (const rule of rules) track('card_read', { rule, day: ses!.day }); setState((s) => markReviewed(s, unsure, today)) }}
+          onAnswer={(ok, given, ms, how) => { logAnswer(QUESTION.get(ses!.items[ses!.idx])!, ok, given, ms, ses!.kind, how, undefined, alsoRead(ses!)); setState((s) => answer(s, ok, today, given)) }}
           onRest={(done, left) => track('rest_stop', { done, left })} onNext={() => setState(advance)} onFinish={finish} onLeave={() => leave(ses!.kind)} />
       )
       case 'lesson': case 'fix': {
@@ -262,7 +267,7 @@ const Trip = ({ user, onSignedOut }: { user: Account; onSignedOut: (message?: st
             onProve={(q, ok, given, ms, how) => { logAnswer(QUESTION.get(q)!, ok, given, ms, 'coaching', how); setState((s) => record(s, q, ok, today, 'coach', given)) }}
             onMore={(givenUpIds = []) => { if (givenUpIds.length) setSkipped((prev) => ({ route, ids: [...new Set([...(prev.route === route ? prev.ids : []), ...givenUpIds])] })); setRound((n) => n + 1); window.scrollTo(0, 0) }}
             onLeave={() => leave('coaching')}
-            done={route === 'lesson' && dayStatus(state, day, today) === 'open' ? { label: planFor(day).kind === 'test' ? `Start ${planFor(day).title.toLowerCase()}` : `Start day ${day}`, go: () => begin(day) } : { label: 'Back home', go: () => exit() }} />
+            done={route === 'lesson' && dayStatus(state, day, today) === 'open' ? { label: planFor(day).kind === 'study' ? `Start day ${dayNumber(day)}` : `Start ${planFor(day).title.toLowerCase()}`, go: () => begin(day) } : { label: 'Back home', go: () => exit() }} />
         )
       }
       case 'result': return <Result session={last!} waiting={waiting.length} onCoach={() => go('fix', true)} onHome={home} />

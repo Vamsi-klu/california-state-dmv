@@ -10,7 +10,7 @@ import { CodeBox } from '../ui/bits'
 interface Props { state: State; user: Account; status: SyncStatus; today: string; patch: (p: Partial<State>) => void; reset: () => void; onLogout: (everywhere: boolean) => Promise<void>; onDeleted: () => void; onActivity: () => void; onClose: () => void }
 
 const THEMES: [Theme, string][] = [['auto', 'Same as device'], ['light', 'Light'], ['dark', 'Dark']]
-const STATUS: Record<SyncStatus, string> = { saved: 'All progress is saved to your account.', saving: 'Saving.', offline: 'Offline. Your progress is on this device and will be saved when you reconnect.', failed: 'Not saved yet. Your progress is on this device, and the app tries again soon.' }
+const STATUS: Record<SyncStatus, string> = { saved: 'All progress is saved to your account.', saving: 'Saving.', offline: 'Offline. Your progress is on this device and will be saved when you reconnect.', failed: 'Not saved yet. Your progress is on this device, and the app tries again soon.', old: 'The app was updated since you opened this page. Reload it, and your progress is saved.' }
 
 export const Settings = ({ state, user, status, today, patch, reset, onLogout, onDeleted, onActivity, onClose }: Props) => {
   const ref = useRef<HTMLDialogElement>(null)
@@ -51,6 +51,7 @@ export const Settings = ({ state, user, status, today, patch, reset, onLogout, o
         <section className="field">
           <h3>Signed in as {user.username}</h3>
           <p role="status">{STATUS[status]}</p>
+          {status === 'old' && <button type="button" className="quiet" onClick={() => location.reload()}>Reload</button>}
           {!panel && error && <p className="alert" role="alert">{error}</p>}
           {msg && <p role="status">{msg}</p>}
           <div className="stack">

@@ -32,7 +32,7 @@ export interface Instructor {
 }
 /** What the coach chose to ask next. */
 export interface Pick { d: Decision; move: Move; q: Question; /** Missing for a handbook rule that the 20 tests skip. */ fact?: Fact; taught: boolean }
-export interface Answered { q: Question; ok: boolean; given: string; ms: number; where: string; how: How; pick?: Pick }
+export interface Answered { q: Question; ok: boolean; given: string; ms: number; where: string; how: How; pick?: Pick; /** The other rules on the revision card before it, which get no question. */ card?: string[] }
 interface OldAnswer { at: string; q: string; rule: string; ok: boolean; ms?: number; where?: string }
 /** A mind and exactly what is in it: from each visit every answer up to that number, of one era, given after the last erase. */
 interface Held {
@@ -265,7 +265,7 @@ export class Core {
     this.want = bank
     if (this.starting || (this.held && this.bank?.version === bank.version)) return
     this.starting = true; this.error = undefined
-    let caughtUp = false, more = false
+    let caughtUp = false
     try {
       if (!this.ware && this.world === browser && cachedWare) this.ware = cachedWare
       const ware = (this.ware ??= await (this.loadingWare ?? this.world.load()))
@@ -276,11 +276,11 @@ export class Core {
         if (this.held) { this.moveOn(); this.keep() }
         const kept = this.saved(ware, now)
         if (kept) {
-          caughtUp = false; more = false
+          caughtUp = false
           ready = await this.use(kept, now) && now === this.want
         } else {
           const built = await this.build(ware, now)
-          caughtUp = built.caughtUp; more = built.more
+          caughtUp = built.caughtUp
           ready = await this.use(built.held, now) && now === this.want
         }
       }
@@ -290,7 +290,7 @@ export class Core {
       const n = this.held.mind.brain.n
       const due = this.held.whole && Math.abs(n - this.held.sent) >= (this.held.sent === 0 ? FIRST_MODEL : MODEL_EVERY)
       const pending = this.waiting.size > 0 || this.left().some((r) => this.world.now() - Date.parse(r.at) > 30_000)
-      if (caughtUp && !more) {
+      if (caughtUp) {
         this.pulledAt = this.world.now()
         if (due || pending) this.soon(200)
       } else {
@@ -313,7 +313,7 @@ export class Core {
     return { ...held, mind }
   }
   /** A mind from the server's copy, or from every answer given so far. Without a connection it begins empty, and is made again later. */
-  private async build(ware: Ware, bank: Loaded): Promise<{ held: Held; caughtUp: boolean; more: boolean }> {
+  private async build(ware: Ware, bank: Loaded): Promise<{ held: Held; caughtUp: boolean }> {
     const era = this.era
     const req = this.pendingLearn?.era === era ? this.pendingLearn : this.fetchLearn(era, ware.MIND_VERSION)
     this.pendingLearn = undefined
@@ -325,18 +325,28 @@ export class Core {
       const held: Held = { era, since: r.since ?? null, seen: copy ? { ...r.model!.seen } : {}, whole: true, sent: copy ? copy.brain.n : 0, mind }
       if (!copy) for await (const o of this.slowly(r.old ?? [])) this.takeOld(mind, o)
       if (this.current(held)) this.list(r.recent ?? [])
-      /* Apply inline catch-up signals when the server provided `delta` matching our starting `seen` (loaded model or no model). */
-      const canCatchUp = Array.isArray(r.delta) && (copy !== null || r.model === null)
-      if (canCatchUp) {
-        for await (const sig of this.slowly(r.delta!)) {
-          if (!this.current(held)) return { held, caughtUp: false, more: false }
-          if (sig.visit === this.visit || sig.seq <= (held.seen[sig.visit] ?? 0)) continue
-          this.absorb(sig, held)
-          this.list([sig])
-        }
+      return { held, caughtUp: Array.isArray(r.delta) && await this.readAll(held, r, copy !== null || r.model?.version !== ware.MIND_VERSION) }
+    } catch { return { held: { era, since: this.since ?? null, seen: {}, whole: false, sent: 0, mind: ware.newMind(bank) }, caughtUp: false } }
+  }
+  /**
+   * Takes in every answer the server has and this mind does not know, oldest first and page by page. All of them come before the first new one,
+   * because the models learn little from an answer that is older than the last. `fits`: the first page follows on what is in this mind. Else it starts from the beginning.
+   */
+  private async readAll(held: Held, first: ModelReply, fits: boolean): Promise<boolean> {
+    for (let page = fits ? first.delta! : [], more = !fits || !!first.more; ;) {
+      for await (const r of this.slowly(page)) {
+        if (!this.current(held)) return false
+        if (r.visit === this.visit || r.seq <= (held.seen[r.visit] ?? 0)) continue
+        this.absorb(r, held); this.list([r])
       }
-      return { held, caughtUp: canCatchUp, more: canCatchUp && !!r.more }
-    } catch { return { held: { era, since: this.since ?? null, seen: {}, whole: false, sent: 0, mind: ware.newMind(bank) }, caughtUp: false, more: false } }
+      if (!more) return true
+      try {
+        const sent = this.world.now(), next = await this.world.send<Reply>('learn', { epoch: held.era, since: held.since, signals: [], seen: { ...held.seen, [this.visit]: this.made } })
+        this.hear(next, sent)
+        if (!this.current(held)) return false
+        page = next.signals; more = next.more && page.length > 0
+      } catch { return false }
+    }
   }
   /** Goes on with this mind, once it knows every answer from this visit. False when it is out of date by then. */
   private async use(held: Held, bank: Loaded): Promise<boolean> {
@@ -367,7 +377,7 @@ export class Core {
     const move = r.move ? this.ware!.MOVES.indexOf(r.move as Move) : -1
     return {
       at: Date.parse(r.at), about: r.about, q: r.q, kind: r.kind as Kind, chars: r.chars, hard: r.hard, ok: r.ok, ms: r.ms, first: r.first, switches: r.switches, away: r.away,
-      guessed: r.guessed, dwell: r.dwell, hour: r.hour, move, taught: r.taught, shown: r.shown, silent: isTest(r.where),
+      guessed: r.guessed, dwell: r.dwell, hour: r.hour, move, taught: r.taught, shown: r.shown, card: r.card, silent: isTest(r.where),
     }
   }
   /** Takes in one answer. `live` is one that was given just now: its reading time is still to come, and the coach has already counted its own move. */
@@ -378,7 +388,8 @@ export class Core {
     const was = mind.brain.traces[mind.brain.unitsOf(a.about)[0]]
     const step = mind.brain.observe(a, this.test, { learn: !live, now: this.world.now() })
     if (!step) return undefined
-    if (was) mind.coach.check(step, was.move, (a.at - was.at) / 60_000)
+    /* Right after reading the rule it is no proof that the strategy from back then worked. */
+    if (was && !a.taught) mind.coach.check(step, was.move, (a.at - was.at) / 60_000)
     this.ware!.addHabit(mind.habits, a, step, r.pos, was?.read)
     if (a.move! >= 0 && !live) mind.coach.used[a.move!]++
     if (mind.brain.n % 10 === 0) this.mark(mind, a.at)
@@ -402,15 +413,17 @@ export class Core {
     const unit = mind?.brain.unitsOf(q.concept)[0]
     const was = unit === undefined ? undefined : mind!.brain.traces[unit]
     /* In coaching, and when the coach shows the rule first, the question follows at once. In the plan a few cards later. */
-    const card = this.cards[q.concept], shown = x.pick?.taught || x.where === 'coaching' ? 0 : card === undefined ? undefined : Math.max(0, Math.round((at - x.ms - card) / 1000))
+    const card = this.cards[q.concept], shown = x.pick?.taught || x.where === 'coaching' ? 0 : card === undefined || card > at /* The clock was wrong then. */ ? undefined : Math.max(0, Math.round((at - x.ms - card) / 1000))
     if (at - this.sit.last > SITTING) this.sit.n = 0
     this.sit.n++; this.sit.last = at
     const row: Signal = {
       visit: this.visit, seq: ++this.made, under: this.since, epoch: this.era, at: day.toISOString(), about: q.concept, q: q.id, kind: isTest(x.where) && q.kind === 'dial' ? 'mc' : q.kind,
       topic: unit !== undefined ? mind!.course.topics[mind!.course.units[unit].topic] : this.want?.fact.get(q.concept)?.topic ?? CONCEPT.get(q.concept)?.topic ?? '',
-      where: x.where, ok: x.ok, given: x.given, chars: lettersIn(q), hard: !!q.hard, taught: shown === undefined ? x.where === 'study' : shown < CARD_LASTS, guessed: false,
+      where: x.where, ok: x.ok, given: x.given, chars: lettersIn(q), hard: !!q.hard, taught: shown === undefined ? x.where === 'study' || x.where === 'review' : shown < CARD_LASTS, guessed: false,
       hour: round(hourOf(day), 100), weekday: day.getDay(), pos: this.sit.n, ...(was ? { gap: Math.max(0, Math.round((at - was.at) / 1000)) } : {}),
-      ...(this.paused ? {} : { shown, ms: x.ms, first: how.first, switches: how.switches, looks: how.looks, away: how.away, idle: how.idle, scrolls: how.scrolls, input: how.input, replays: 0, handbook: 0, screen: this.world.screen(), trace: how.trace }),
+      ...(this.paused ? {} : { shown, card: x.card, ms: x.ms, first: how.first, switches: how.switches, looks: how.looks, away: how.away, idle: how.idle, scrolls: how.scrolls, input: how.input, replays: 0, handbook: 0, screen: this.world.screen(), trace: how.trace }),
+      /* The strategy that asked goes in with the answer. Later it gets the credit when this is still remembered. */
+      ...(x.pick ? { move: x.pick.move, trial: x.pick.d.trial, values: x.pick.d.values.map((v) => round(v, 1000)) } : {}),
     }
     this.mine.push(row)
     const step = held && this.absorb(row, held, true)
@@ -419,7 +432,6 @@ export class Core {
       Object.assign(row, { p: round(step.p), pMemory: round(said.memory), pSkill: round(said.skill), pRegression: round(said.regression), pNetwork: round(said.network), before: round(step.before) })
       this.grade(row, step)
     }
-    if (x.pick) Object.assign(row, { move: x.pick.move, trial: x.pick.d.trial, values: x.pick.d.values.map((v) => round(v, 1000)) })
     this.recent = [row, ...this.recent].slice(0, RECENT)
     this.open = { row, step, since: at, away: 0, pick: x.pick }
     this.heard = at
@@ -596,8 +608,8 @@ export class Core {
         if (built.held.whole && await this.use(built.held, bank!)) {
           this.changed()
           const needPush = Math.abs(built.held.mind.brain.n - built.held.sent) >= (built.held.sent === 0 ? FIRST_MODEL : MODEL_EVERY)
-          if (built.caughtUp && !built.more && !needPush && !this.waiting.size) this.pulledAt = this.world.now()
-          else { if (!built.caughtUp || built.more) this.pulledAt = 0; again = 300 }
+          if (built.caughtUp && !needPush && !this.waiting.size) this.pulledAt = this.world.now()
+          else { if (!built.caughtUp) this.pulledAt = 0; again = 300 }
         } else again = LATER
       }
     } catch (e) {

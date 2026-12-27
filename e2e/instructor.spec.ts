@@ -5,7 +5,8 @@ import { BANK } from '../bank/index.ts'
 import { QUESTIONS } from '../src/data'
 import type { Question } from '../src/data'
 import { freshState } from '../src/lib/engine'
-import { PASSWORD, bank, ownAddress, problems, saved, signIn } from './helpers'
+import { APP } from '../src/lib/version'
+import { PASSWORD, answerQuestion, bank, ownAddress, problems, saved, signIn } from './helpers'
 import { drive, plan } from './sweep'
 
 const ALL = new Map<string, Question>([...QUESTIONS, ...BANK.facts.flatMap((f) => f.questions)].map((q) => [q.id, q]))
@@ -53,7 +54,7 @@ const secondDevice = async (browser: Browser, name: string): Promise<Page> => {
   const context = await browser.newContext(test.info().project.use), page = await context.newPage()
   await ownAddress(page)
   const base = test.info().project.use.baseURL!
-  expect((await context.request.post(`${base}/api/login`, { data: { username: name, password: PASSWORD }, headers: { origin: base } })).status()).toBe(200)
+  expect((await context.request.post(`${base}/api/login`, { data: { username: name, password: PASSWORD }, headers: { origin: base, 'x-app': String(APP) } })).status()).toBe(200)
   return page
 }
 
@@ -166,7 +167,7 @@ test('the dashboard on a second device follows along by itself', async ({ page, 
   await p2.context().close()
 })
 
-test('learns from the seven-day plan and topic practice too', async ({ page }) => {
+test('learns from the plan and topic practice too', async ({ page }) => {
   await signIn(page, met())
   await page.goto('/')
   await page.getByRole('button', { name: 'Start day 1' }).click()
@@ -175,7 +176,10 @@ test('learns from the seven-day plan and topic practice too', async ({ page }) =
   for (let i = 0; i < 4; i++) await answerNext(page, true)
   await page.getByRole('button', { name: 'Save and stop here' }).click()
   await expect(page.getByText('4 of 20')).toBeVisible()
-  await expect.poll(async () => (await rows(page)).map((r) => r.place)).toEqual(['study', 'study', 'study', 'study'])
+  await page.goto('/#/topics/lights')
+  await page.getByRole('button', { name: /^Practice \d+$/ }).first().click()
+  await answerQuestion(page, true)
+  await expect.poll(async () => (await rows(page)).map((r) => r.place)).toEqual(['study', 'study', 'study', 'study', 'topics'])
 })
 
 test('a miss on a drive lands in the notebook and can be practiced from there', async ({ page }) => {

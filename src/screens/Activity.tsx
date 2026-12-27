@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
 import type { MouseEvent } from 'react'
-import { CONCEPT, QUESTION } from '../data'
+import { CONCEPT } from '../data'
 import { ApiError, api, currentSpeaker } from '../lib/account'
 import type { Loaded } from '../lib/bank'
-import { planFor } from '../lib/engine'
-import type { DayNo } from '../lib/engine'
+import { askedThen, dayNumber, planFor } from '../lib/engine'
+import type { StopId } from '../lib/engine'
 import { Back } from '../ui/bits'
 
 interface Entry { id: string; at: string; type: string; data: Record<string, string | number | boolean> }
@@ -12,14 +12,14 @@ interface Page { events: Entry[]; next: string | null; summary?: { events: numbe
 type Show = 'all' | 'practice' | 'account'
 
 const SCREENS: Record<string, string> = { home: 'home', quiz: 'the quiz', lesson: 'coaching', fix: 'coaching', result: 'results', notebook: 'the mistakes notebook', rules: 'the rule book', numbers: 'number cards', exam: 'the practice exam', activity: 'your activity', topics: 'the topics', drill: 'topic practice', drive: 'a drive with your instructor', dashboard: 'your progress' }
-const WHERE: Record<string, string> = { study: 'study check', test: 'test', exam: 'practice exam', coaching: 'coaching', topics: 'topic practice', 'site-test': 'practice test', drive: 'drive with your instructor' }
+const WHERE: Record<string, string> = { study: 'study check', review: 'revision', test: 'test', exam: 'practice exam', coaching: 'coaching', topics: 'topic practice', 'site-test': 'practice test', drive: 'drive with your instructor' }
 const ruleName = (v: unknown) => CONCEPT.get(String(v))?.title ?? 'a rule'
-const dayName = (v: unknown) => { const n = Number(v); return n >= 1 && n <= 7 ? `day ${n}, ${planFor(n as DayNo).title}` : 'a day' }
+const dayName = (v: unknown) => { const day = Number(v) as StopId, n = dayNumber(day); return n ? `day ${n}, ${planFor(day).title}` : 'a day' }
 
 export const describe = ({ type, data: d }: Entry, bank?: Loaded): { title: string; detail?: string; mood?: 'ok' | 'miss' } => {
   switch (type) {
     case 'answer': return {
-      title: `${d.ok ? 'Right' : 'Wrong'}: ${QUESTION.get(String(d.q))?.q ?? bank?.question.get(String(d.q))?.q.q ?? ruleName(d.rule)}`, mood: d.ok ? 'ok' : 'miss',
+      title: `${d.ok ? 'Right' : 'Wrong'}: ${askedThen(String(d.q), d.given)?.q ?? bank?.question.get(String(d.q))?.q.q ?? ruleName(d.rule)}`, mood: d.ok ? 'ok' : 'miss',
       detail: [d.given && `You picked "${d.given}"`, typeof d.ms === 'number' && `${(d.ms / 1000).toFixed(1)} seconds`, WHERE[String(d.where)]].filter(Boolean).join(', '),
     }
     case 'card_read': return { title: `Read the rule "${ruleName(d.rule)}"` }

@@ -1,6 +1,6 @@
 import type { BrowserContext, Page } from '@playwright/test'
 import { expect, test } from '@playwright/test'
-import { freshState } from '../src/lib/engine'
+import { answer, freshState, rulesForDay, startTest } from '../src/lib/engine'
 import { PASSWORD, answerQuestion, ownAddress, problems, signIn } from './helpers'
 
 /* What can go wrong around the edges: two people in one browser, two tabs, files or requests that do not come through, storage that is off. */
@@ -117,6 +117,23 @@ test('two tabs count together', async ({ page }) => {
   await expect.poll(async () => (await csv(page.context())).length).toBe(5)
   await page.goto('/#/dashboard'); await second.goto('/#/dashboard')
   for (const p of [page, second]) await expect(p.locator('main')).toContainText(/from 5 answers/)
+})
+
+test('closing the practice exam leaves alone a day that was opened in the other tab', async ({ page }) => {
+  await signIn(page, answer(startTest(met(), '2026-12-22'), true, '2026-12-22'))
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Drop it' }).click()
+  await expect(page.getByRole('dialog')).toContainText('Close the practice exam?')
+  const second = await page.context().newPage()
+  await second.goto('/')
+  await second.getByRole('button', { name: 'Drop it' }).click()
+  await second.getByRole('dialog').getByRole('button', { name: 'Close it' }).click()
+  await second.getByRole('button', { name: 'Start day 1' }).click()
+  await expect(second.locator('.teach')).toBeVisible()
+  /* The first tab still asks about an exam that is gone. */
+  await page.getByRole('dialog').getByRole('button', { name: 'Close it' }).click()
+  await expect(page.getByText(`${rulesForDay(1).length} rules left today`)).toBeVisible()
+  await expect(second.locator('.teach')).toBeVisible()
 })
 
 test('works when the browser refuses to store anything', async ({ page }) => {

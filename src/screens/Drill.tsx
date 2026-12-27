@@ -5,7 +5,8 @@ import { remembered, useTrack } from '../lib/account'
 import { againDrill, drillScore, fixDrill, missedFacts, missedText, pictureOf, playable, standing, testNumber } from '../lib/bank'
 import type { Drill as DrillState, Loaded } from '../lib/bank'
 import { EXAM_PASS, answerText } from '../lib/engine'
-import type { DayNo, State } from '../lib/engine'
+import { DAYS } from '../lib/engine'
+import type { State } from '../lib/engine'
 import type { How } from '../lib/signals'
 import { buzz, play } from '../lib/sound'
 import { usePageView } from '../lib/views'
@@ -73,11 +74,11 @@ const streakAt = (marks: boolean[], i: number) => { let n = 0; while (i - n >= 0
 const Road = ({ bank, drill, run = 0, parked, children }: { bank: Loaded; drill: DrillState; run?: number; parked?: boolean; children: ReactNode }) => {
   const { items, marks } = drill
   const n = testNumber(drill.key)
-  const place = (n ?? Math.max(0, bank.topics.findIndex((t) => t.id === bank.question.get(items[0])!.fact.topic))) % 7
+  const place = (n ?? Math.max(0, bank.topics.findIndex((t) => t.id === bank.question.get(items[0])!.fact.topic))) % DAYS.length
   const here = (marks.length / items.length) * 100
   return (
     <header className={`strip ${parked ? 'parked-up' : ''}`}>
-      <Postcard day={(place + 1) as DayNo} />
+      <Postcard day={DAYS[place].day} />
       <div className="strip-top">{children}</div>
       <div className={`track ${items.length > 20 ? 'dense' : ''}`} {...(parked ? { 'aria-hidden': true } : { role: 'progressbar', 'aria-label': 'Questions answered', 'aria-valuemin': 0, 'aria-valuemax': items.length, 'aria-valuenow': marks.length })}>
         {items.length <= 60 && marks.map((ok, i) => <i key={i} className={ok ? 'ok' : 'cone'} style={{ left: `calc((100% - var(--spot, 0px)) * ${(i + 0.5) / items.length})` }} />)}

@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { MouseEvent, ReactNode } from 'react'
 import type { Mind, Point } from '../brain/mind'
-import { CONCEPT, QUESTION } from '../data'
+import { CONCEPT } from '../data'
 import { currentSpeaker } from '../lib/account'
 import type { Loaded } from '../lib/bank'
-import { EXAM_LEN, EXAM_PASS } from '../lib/engine'
+import { EXAM_LEN, EXAM_PASS, askedThen } from '../lib/engine'
 import type { State } from '../lib/engine'
 import { testWhen } from '../lib/instructor'
 import type { Instructor } from '../lib/instructor'
@@ -171,7 +171,7 @@ const thin = <T,>(xs: T[]): T[] => { const step = Math.ceil(xs.length / 12); ret
 /* ---------- 2. What should I do next? ---------- */
 
 const STEP: Record<NextStep['kind'], (n: number) => string> = {
-  /* One rule of the seven-day plan can cover several facts, so a single miss can count for more than one. */
+  /* One rule of the plan can cover several facts, so a single miss can count for more than one. */
   fix: (n) => (n === 1 ? 'Fix one thing you may have missed' : `Fix ${n} things you may have missed`),
   refresh: (n) => (n === 1 ? 'Refresh one thing before it fades' : `Refresh ${n} things before they fade`),
   new: (n) => (n === 1 ? 'Learn the last new thing' : `Learn something new, ${n} to go`),
@@ -335,7 +335,7 @@ const Networks = ({ plans: s, open, onOpenChange, memory }: { plans?: Strategies
 
 const Signals = ({ recent, bank, now }: { recent: Signal[]; bank: Loaded; now: number }) => {
   const [many, setMany] = useState(8)
-  const ask = (s: Signal) => bank.question.get(s.q)?.q.q ?? QUESTION.get(s.q)?.q ?? s.about
+  const ask = (s: Signal) => bank.question.get(s.q)?.q.q ?? askedThen(s.q, s.given)?.q ?? s.about
   return (
     <Hood title="What it notices, answer by answer" line={recent.length ? `The last ${count(recent.length, 'answer')}` : 'Nothing yet'}>{() => <>
       <p>{recent.length ? 'Open one to see everything that is stored for it.' : 'The next answers you give will show up here.'}</p>

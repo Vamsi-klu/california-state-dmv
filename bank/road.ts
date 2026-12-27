@@ -131,7 +131,7 @@ export const markings = group('lines', 'Road lines and lanes', 'What the paint o
   ]),
   fact('carpool', '16.34 1.1 7.28', 'A white diamond on the road or on a sign marks a carpool lane.', 'roads/Carpool/High-Occupancy Vehicle (HOV) Lanes', [
     mc('A white diamond is painted on the left lane. Who is that lane for?', 'Carpools and other allowed vehicles', 'Large trucks and buses only', 'Drivers who want to go faster', lines('hov')),
-    mc('The lane with the diamond is empty and you are alone in your car. May you use it?', 'No, it needs more people or a permit', 'Yes, as long as it is empty', 'Yes, but only to pass a slower car', lines('hov')),
+    mc('The lane with the diamond is empty and you are alone in your car. May you use it?', 'No, you need more people in the car', 'Yes, as long as it is empty', 'Yes, but only to pass a slower car', lines('hov')),
   ]),
   fact('hov-name', '2.30', 'HOV stands for high-occupancy vehicle: one with several people in it.', 'roads/Carpool/High-Occupancy Vehicle (HOV) Lanes', [
     mc('What does HOV stand for?', 'High-Occupancy Vehicle', 'Heavy or Oversize Vehicle', 'Highway-Only Vehicle'),
@@ -205,10 +205,10 @@ export const turns = group('turns', 'Turns, U-turns and signals', 'Which lane, w
     mc('When should your front wheels not point straight ahead?', 'When you park on a hill', 'When you wait to turn left', 'When you park on a flat street'),
   ]),
   fact('u-turn-ok', '5.8', 'You may make a U-turn across a double yellow line. It must be safe, and no sign may forbid it.', UTURN, [
-    legal('No sign forbids it and the way is clear. You make a U-turn across a double yellow line.', lines('doubleYellow')),
+    legal('No sign forbids it and the way is clear. You make a U-turn across a double yellow line.'),
   ]),
-  fact('u-turn-home', '13.8 20.4', 'On a residential street you may make a U-turn if no vehicle is within 200 feet.', UTURN, [
-    dial('You want to make a U-turn on a street of houses. How far away must other vehicles be?', 200, 'feet', [50, 500, 50], [100, 400]),
+  fact('u-turn-home', '13.8 20.4', 'On a residential street you may make a U-turn if no vehicle is coming within 200 feet.', UTURN, [
+    dial('You want to make a U-turn on a street of houses. How far away must vehicles that are coming be, at least?', 200, 'feet', [50, 500, 50], [100, 400]),
   ]),
   fact('u-turn-business', '19.20', 'In a business district, make a U-turn only at an intersection or a marked opening. Check that no sign forbids it.', UTURN, [
     mc('You are in a business district. Where may you make a U-turn?', 'At an intersection, if no sign forbids it', 'Nowhere, because it is always illegal', 'Anywhere, if no cars are coming'),

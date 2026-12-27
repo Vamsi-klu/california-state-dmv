@@ -176,7 +176,7 @@ describe('forecasts', () => {
   it('agrees with playing the exam many times', () => {
     const b = new Brain(course, undefined, true)
     for (const a of practice(250, 12)) b.observe(a, TEST)
-    const f = b.exam(TEST, 29), r = seeded(77), rows = course.tests, span = (care: number) => 1 - GUESS.mc - Math.min(0.3, 0.07 * Math.exp(care)), rounds = 6000
+    const f = b.exam(TEST, 29), r = seeded(77), rows = course.tests, span = (care: number) => 1 - GUESS.mc - Math.min(0.3, Math.max(0.02, SLIP.mc * Math.exp(care) - 0.03)), rounds = 6000
     let pass = 0, score = 0
     for (let k = 0; k < rounds; k++) {
       const person = normal(r) * Math.sqrt(b.ability.v), keep = normal(r) * Math.sqrt(b.keep.v), learn = normal(r) * Math.sqrt(b.learn.v), s = span(b.care.mean - b.care.v / 2 + normal(r) * Math.sqrt(b.care.v)), topics = b.topics.map((t) => person + normal(r) * Math.sqrt(t.v))

@@ -1,4 +1,4 @@
-import { Brain, EXAM_SLIP, EXPERTS } from '../../brain/brain.ts'
+import { Brain, EXPERTS, examSlip } from '../../brain/brain.ts'
 import type { Expert, Guess } from '../../brain/brain.ts'
 import { MOVES } from '../../brain/coach.ts'
 import type { Move } from '../../brain/coach.ts'
@@ -43,7 +43,7 @@ export const bestScore = ({ course, brain }: Mind): number => {
   if (!course.tests.some((t) => t.length)) return 0
   const draws = 40, dice = evenDraws(draws, 4 + course.topics.length)[2], sd = Math.sqrt(brain.care.v)
   let sum = 0
-  for (let d = 0; d < draws; d++) sum += 1 - Math.min(0.3, EXAM_SLIP * Math.exp(brain.care.mean - brain.care.v / 2 + dice[d] * sd))
+  for (let d = 0; d < draws; d++) sum += 1 - examSlip(brain.care.mean - brain.care.v / 2 + dice[d] * sd)
   return (EXAM_LEN * sum) / draws
 }
 /** Points out of 36 that a test on that day would still lose on each thing. Together they are exactly what the expected score is missing. */

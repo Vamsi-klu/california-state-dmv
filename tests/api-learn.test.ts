@@ -9,7 +9,7 @@ const MINUTE = 60_000
 /** A full row, the way the app sends it. */
 const signal = (visit: string, seq: number, x: Partial<Signal> = {}): Signal => ({
   visit, seq, edit: 0, epoch: 0, at: new Date(Date.now() - 3_600_000 + seq * 1000).toISOString(), about: 'signal-5', q: 'signal-5.1', kind: 'mc', topic: 'passing', where: 'drive',
-  ok: true, given: 'Five seconds', chars: 120, hard: false, taught: true, shown: 75, guessed: false, ms: 4200, first: 900, switches: 1, looks: 2, away: 0, idle: 1500, scrolls: 0, input: 'touch',
+  ok: true, given: 'Five seconds', chars: 120, hard: false, taught: true, shown: 75, card: ['a-bac', 'a-open', 'y-ped'], guessed: false, ms: 4200, first: 900, switches: 1, looks: 2, away: 0, idle: 1500, scrolls: 0, input: 'touch',
   dwell: 3100, replays: 0, handbook: 1, screen: 'phone', hour: 19.25, weekday: 2, pos: 3, gap: 86400, p: 0.62, pMemory: 0.55, pSkill: 0.7, pRegression: 0.6, pNetwork: 0.65,
   before: 0.41, known: 0.8, after: 0.92, pace: -0.53, gain: 0.021, move: 'refresh', trial: false, reward: -0.25, values: [0.5, 1.25, -0.75, 0, 0, 0, 0, 0], trace: [[900, 'press 1'], [4200, 'press 2']], ...x,
 })
@@ -36,12 +36,12 @@ describe('cleaning a signal', () => {
     const now = Date.parse('2026-12-22T20:00:00Z')
     const row = cleanSignal({
       ...signal(visit, 1), at: '2099-01-01T00:00:00Z', hour: 'noon', weekday: undefined, given: `a\u0000b${'\ud83d'}${'c'.repeat(999)}`, chars: 1e12, ms: -5, first: NaN, looks: Infinity, p: 7, pMemory: '0.5', pace: -1e9, input: 'nose', screen: 'fridge',
-      move: 'DROP TABLE', values: [1, 'x'], trace: [[1, 'ok'], ['1', 'no'], [2], 'no', [3, 'x'.repeat(99)]], topic: 5, where: undefined, isAdmin: true, __proto__: { pos: 9 },
+      move: 'DROP TABLE', card: ['a-bac', 'a b'], values: [1, 'x'], trace: [[1, 'ok'], ['1', 'no'], [2], 'no', [3, 'x'.repeat(99)]], topic: 5, where: undefined, isAdmin: true, __proto__: { pos: 9 },
     }, now)!
     expect(row).toMatchObject({ at: '2026-12-22T20:00:00.000Z', hour: 20, weekday: 2, chars: 10_000, ms: 0, p: 1, pace: -100, topic: '', place: '', trace: [[1, 'ok'], [3, 'x'.repeat(24)]] })
     expect((row.given as string).slice(0, 4)).toBe('abcc')
     expect((row.given as string).length).toBeLessThanOrEqual(300)
-    for (const gone of ['first_ms', 'looks', 'p_memory', 'input', 'screen', 'move', 'move_values', 'isAdmin']) expect(row).not.toHaveProperty(gone)
+    for (const gone of ['card_rules', 'first_ms', 'looks', 'p_memory', 'input', 'screen', 'move', 'move_values', 'isAdmin']) expect(row).not.toHaveProperty(gone)
     expect(cleanSignal({ ...signal(visit, 1), trace: Array.from({ length: 99 }, (_, i) => [i, 'x']) })!.trace).toHaveLength(40)
     expect(cleanSignal({ ...signal(visit, 1), values: Array(13).fill(0) })).not.toHaveProperty('move_values')
   })

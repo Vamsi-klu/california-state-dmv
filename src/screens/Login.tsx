@@ -60,7 +60,7 @@ export const Login = ({ note, onIn }: { note?: string; onIn: (a: Account) => voi
       <div className="login-theme"><ThemeButton /></div>
       <section className="stage">
         <Postcard day={2} />
-        <div className="gantry"><div className="guide-sign"><h1>Permit Road Trip</h1><p>Seven days to your California permit</p></div></div>
+        <div className="gantry"><div className="guide-sign"><h1>Permit Road Trip</h1><p>Eight days to your California permit</p></div></div>
         <SideCar className="parked-car" />
         <svg className="toll" viewBox="0 0 260 150" aria-hidden="true">
           <rect x="196" y="34" width="46" height="112" rx="6" fill="#00694e" /><rect x="203" y="44" width="32" height="30" rx="3" fill="#bfe0ea" /><path d="M188 34h62l-8-14h-46Z" fill="#004d39" />

@@ -71,13 +71,13 @@ const LINES_ALT: Record<LinesId, string> = {
   brokenYours: 'A broken yellow line on your side and a solid one on the other side',
   solidYours: 'A solid yellow line on your side and a broken one on the other side',
   barrier: 'Two sets of solid double yellow lines with a gap between them',
-  dashedWhite: 'Broken white lines between lanes going the same way',
+  dashedWhite: 'Three lanes going the same way with broken white lines between them. Your yellow car is in the middle lane',
   doubleWhite: 'Double solid white lines between your lane and the carpool lane',
   yieldLine: 'A row of white triangles across your lane, pointing at you',
   centerTurn: 'A center lane with a solid outer line and a broken inner line on each side',
   hov: 'A lane with a white diamond painted on it',
   brokenYellow: 'One broken yellow line down the middle of a two-way road',
-  exitLane: 'Thick, short white dashes between the far right lane and the other lanes',
+  exitLane: 'Thick, short white dashes between the far right lane, where your yellow car is, and the other lanes',
   sharrow: 'A bicycle with two arrows above it, painted in the middle of a lane',
 }
 const GREY = '#dfe6e4'

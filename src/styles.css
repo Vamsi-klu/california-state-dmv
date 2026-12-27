@@ -5,7 +5,7 @@
 :root {
   color-scheme: light;
   --green: #00694e; --green-deep: #004d39; --yellow: #ffc72c; --yellow-deep: #e5a900; --dark: #17201d; --red: #b92c1a;
-  --asphalt: #343b3f; --asphalt-deep: #262c2f;
+  --asphalt: #343b3f; --asphalt-deep: #262c2f; --shape: #343b3f;
   --page: #eef6f4; --card: #fff; --tint: #dcebe7; --line: #c3d3ce; --ink: #17201d; --muted: #4c5b55;
   --link: #00694e; --link-deep: #004d39; --bar: #00694e; --bad: #b92c1a; --warm-text: #a34300; --needle: #c8321f; --focus: #1769d2;
   --ok: #cdeedd; --miss: #ffe9ad; --chosen: #fff6da; --alert: #ffe1dc; --alert-ink: #7d1a0d; --groove: #b9cbc5;
@@ -20,7 +20,7 @@
 }
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --asphalt: #283034; --asphalt-deep: #171c1f;
+  --asphalt: #283034; --asphalt-deep: #171c1f; --shape: #b9c8c2;
   --page: #101917; --card: #1d2a26; --tint: #172420; --line: #35463f; --ink: #e8f1ee; --muted: #a9bbb4;
   --link: #6ad7b4; --link-deep: #8fe6c9; --bar: #1f9673; --bad: #ff9c8c; --warm-text: #ffb583; --needle: #f2604c; --focus: #86bbff;
   --ok: #12402f; --miss: #453712; --chosen: #3a3319; --alert: #4d1a13; --alert-ink: #ffd6cf; --groove: #43564f;
@@ -185,6 +185,7 @@ footer { padding: 34px clamp(16px, 5vw, 64px) max(40px, env(safe-area-inset-bott
 .board { position: relative; margin: 18px auto 0; padding: 24px clamp(20px, 4vw, 36px) 20px; border-radius: 16px; background: var(--green); color: #fff; box-shadow: inset 0 0 0 4px var(--green), inset 0 0 0 7px #fff; }
 .board h1 { font-size: clamp(1.45rem, 3.8vw, 2.1rem); line-height: 1.18; letter-spacing: -0.015em; } .board p { margin-top: 8px; font-weight: 600; }
 .workbench { display: flex; flex-wrap: wrap; gap: 20px clamp(20px, 4vw, 48px); justify-content: center; align-items: center; margin-top: 20px; }
+.art-shape { fill: var(--shape); stroke: var(--shape); }
 .visual { flex: 1 1 260px; display: grid; justify-items: center; gap: 6px; max-width: 420px; }
 .controls { flex: 1.4 1 320px; min-width: 0; max-width: 620px; }
 .art { display: block; max-width: 100%; height: auto; } .art-sign { width: min(56vw, 230px); } .art-signal { width: min(30vw, 130px); } .art-lines, .art-hand, .art-scene { width: min(100%, 360px); border-radius: 16px; }
@@ -215,6 +216,8 @@ output { font-variant-numeric: tabular-nums; } .dial.good output { color: var(--
 /* Short, because on a phone everything it covers is out of sight. */
 .feedback { position: sticky; z-index: 5; bottom: 0; display: flex; flex-wrap: wrap; gap: 8px 40px; align-items: center; justify-content: space-between; margin-top: 28px; padding: 19px max(20px, calc((100% - 1040px) / 2)) max(18px, env(safe-area-inset-bottom)); animation: rise 260ms var(--ease) both; }
 .feedback.below { position: static; }
+/* On a small screen, or a phone held sideways, the explanation can be longer than the screen. Then it scrolls inside its panel, and "Next" stays in reach. */
+.feedback:not(.below) { max-height: calc(100svh - 28px); overflow-y: auto; } .feedback .steps { position: sticky; z-index: 1; bottom: 0; }
 .feedback .again { float: right; width: clamp(80px, 8vw, 96px); margin: 0 0 6px 14px; } .feedback .again .art { width: 100%; border-radius: 8px; } .feedback .again .art-signal { width: 44px; margin-left: auto; }
 .workbench { scroll-margin-top: 12px; }
 .feedback > div { flex: 1 1 420px; } .feedback > div:first-child > * + * { margin-top: 5px; } .feedback h2 { font-size: 1.375rem; } .feedback p { line-height: 1.4; } .feedback .picked, .feedback .correct { font-size: 1rem; line-height: 1.3; } .feedback .picked + .correct { margin-top: 2px; } .feedback .steps { flex: 0 1 auto; display: flex; gap: 12px 20px; align-items: center; } .feedback .steps > * + * { margin-top: 0; } .feedback .go { flex: 1 1 200px; min-width: 160px; }
@@ -230,6 +233,19 @@ output { font-variant-numeric: tabular-nums; } .dial.good output { color: var(--
 .miss-review { display: grid; gap: 8px; padding: 16px 0; border-block: 2px solid var(--ink); } .picked span, .correct span { font-weight: 400; color: var(--muted); } .picked { font-weight: 700; color: var(--bad); } .correct { font-weight: 700; color: var(--link); }
 .topics li { display: grid; grid-template-columns: minmax(150px, 1.2fr) 2fr auto; gap: 6px 16px; align-items: center; } .topics i { display: block; height: 14px; border-radius: 7px; background: var(--line); overflow: hidden; } .topics b { display: block; height: 100%; background: var(--bar); } .topics b.low { background: #ff7a1a; } .topics strong { font-variant-numeric: tabular-nums; }
 .quiz .teach { margin-top: clamp(22px, 4vw, 44px); }
+/* Revision: four rules on a card, first only their names. */
+.review { display: grid; gap: 22px; width: min(100% - 32px, 760px); margin: clamp(22px, 4vw, 44px) auto 0; } .review h1 + p { margin-top: 6px; color: var(--muted); }
+.recap { border-top: 2px solid var(--ink); } .recap > li { padding: 14px 12px; border-bottom: 1px solid var(--line); transition: background-color 160ms var(--ease); } .recap > li.marked { background: var(--miss); }
+.recap-top { display: flex; gap: 14px; align-items: center; min-height: 48px; } .recap-top h2 { flex: 1; min-width: 0; font-size: 1.1875rem; line-height: 1.3; }
+.recap-picture { flex: none; display: grid; justify-items: center; width: 52px; } .recap-picture .art { width: 100%; border-radius: 6px; } .recap-picture .art-signal { width: 24px; }
+/* Four rules are longer than the screen, also on a laptop. The buttons stay in reach. */
+.review .actions { position: sticky; z-index: 2; bottom: 0; margin-top: -8px; padding: 12px 0 14px; background: var(--page); }
+/* Tabbing to a mark scrolls it clear of the buttons. */
+.recap button { scroll-margin: 24px 0 110px; }
+.review .actions::before { content: ''; position: absolute; inset: -20px 0 100%; background: linear-gradient(to bottom, transparent, var(--page)); pointer-events: none; }
+@media (max-width: 349px) { .recap-picture { display: none; } }
+.recap .points { gap: 5px; margin-top: 8px; } .recap .trick { margin-top: 8px; padding: 0; background: none; color: var(--link); }
+.not-sure { flex: none; min-height: 44px; padding: 8px 16px 6px; border: 2px solid var(--muted); border-radius: 22px; background: var(--card); color: var(--ink); font-size: var(--sm); font-weight: 750; } .not-sure[aria-pressed='true'] { border-color: #ff7a1a; background: #ff7a1a; color: var(--dark); }
 .skip { display: block; margin: 26px auto 0; }
 .lesson-done { min-height: 100svh; display: grid; place-content: center; justify-items: start; gap: 18px; padding: 32px clamp(20px, 8vw, 120px); background: var(--sun); color: var(--on-sun); } .lesson-done .go { background: var(--sun-go); color: var(--on-sun-go); box-shadow: 0 4px 0 var(--sun-go-edge); } .lesson-done .go:hover:not(:disabled) { background: color-mix(in srgb, var(--sun-go) 88%, #fff); } .lesson-done .quiet { color: inherit; }
 
@@ -263,13 +279,14 @@ dialog { width: min(100% - 24px, 520px); max-height: calc(100svh - 24px); paddin
 @media (max-width: 760px) {
   .dash, .rest, .result { grid-template-columns: minmax(0, 1fr); } .rest { grid-template-rows: 42svh 1fr; } .rest .hidden-card { min-height: 0; } .rest-text { align-content: start; } .won { position: relative; grid-row: auto; height: 38svh; }
   .result { align-content: start; } .more a { grid-template-columns: 1fr; } .teach .visual { order: -1; } .seat { grid-template-columns: 1fr; } .question .visual { flex-basis: 100%; } .controls { flex-basis: 100%; max-width: none; } .feedback .go { flex: 1 1 100%; } .actions .go { flex: 1 1 auto; }
-  /* Below a picture the explanation can be longer than the screen. "Next" stays in reach, and the text scrolls away behind it. */
-  .feedback.below { overflow: clip; } .feedback.below .steps { position: sticky; z-index: 1; bottom: 0; margin: 0 -20px; padding: 8px 20px max(16px, env(safe-area-inset-bottom)); }
-  .feedback.below { padding-bottom: 0; } .feedback.below.ok .steps { background: var(--ok); } .feedback.below.miss .steps { background: var(--miss); }
+  /* The buttons are under the text here, so it scrolls away behind them. Below a picture it scrolls with the page. */
+  .feedback { padding-bottom: 0; } .feedback .steps { margin: 0 -20px; padding: 8px 20px max(16px, env(safe-area-inset-bottom)); }
+  .feedback.ok .steps { background: var(--ok); } .feedback.miss .steps { background: var(--miss); }
+  .feedback.below { overflow: clip; }
   .route { grid-auto-columns: 200px; } .gantry { padding-top: 26px; }
   /* The picture leaves room for the rule, and the way on stays in reach while reading. */
   .teach { gap: 18px; margin-top: 18px !important; } .teach .visual { flex: 1 1 100%; max-width: none; } .teach .art-sign { width: min(40vw, 32svh, 190px); } .teach .art-signal { width: min(20vw, 14svh); } .teach .art-lines, .teach .art-hand, .teach .art-scene { width: min(100%, 38svh); }
-  .teach .actions { position: sticky; z-index: 2; bottom: 0; gap: 12px; margin: -8px -16px 0; padding: 12px 16px max(14px, env(safe-area-inset-bottom)); background: var(--page); } .teach .actions .go { flex: 1 1 0; padding-inline: 14px; }
+  :is(.teach, .review) .actions { position: sticky; z-index: 2; bottom: 0; gap: 12px; margin: -8px -16px 0; padding: 12px 16px max(14px, env(safe-area-inset-bottom)); background: var(--page); } :is(.teach, .review) .actions .go { flex: 1 1 0; padding-inline: 14px; }
   .feedback .steps { flex: 1 1 100%; } .feedback .step-back { flex: none; }
 }
 /* On a phone the pages get a row of their own under the name. */

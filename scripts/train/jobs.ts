@@ -17,7 +17,7 @@ import { week } from './week.ts'
 const course = buildCourse(BANK), app = await loadApp()
 export const NEED = 29
 const HABITS = [...Object.values(POLICIES), () => withNetwork(1)]
-/** Lets a learner practice in one of all ways: the drives above, the seven-day plan, or the plan with a drive after it. */
+/** Lets a learner practice in one of all ways: the drives above, the plan, or the plan with a drive after it. */
 const practice = (s: number, world: World, brain: Brain | undefined, answer: (a: Answer, b: Brain) => void) => {
   const way = s % (HABITS.length + 2)
   if (way < HABITS.length) live(course, s, HABITS[way](), (b) => new Coach(b, undefined, seeded(s)), NEED, { world, brain, answer })
@@ -121,7 +121,7 @@ const drives = (from: number, count: number, weights: Float32Array, world: 'same
   })
   return out
 }
-/** The seven-day plan, looked at after every day. */
+/** The plan, looked at after every day. */
 const weeks = (from: number, count: number, world: 'same' | 'other'): Honest[] =>
   Array.from({ length: count }, (_, i) => week(app, course, from + i, { world: world === 'other' ? OTHER_WORLD : WORLD })).flat().map(({ day, said, true: real }) => ({ after: day, said: said.pass, true: real.pass, low: said.low, high: said.high }))
 

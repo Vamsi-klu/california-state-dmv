@@ -30,8 +30,9 @@ class Server {
     if (!this.online) throw new ApiError(0, 'offline')
     await new Promise((r) => setTimeout(r, 5))
     if (path.startsWith('learn?')) {
-      const epoch = Number(new URLSearchParams(path.slice(6)).get('epoch'))
-      return { since: this.since, recent: structuredClone([...this.rows.values()].filter((r) => r.epoch === epoch).sort((x, y) => y.at.localeCompare(x.at)).slice(0, 60)), model: this.model?.epoch === epoch ? structuredClone(this.model) : null, old: this.rows.size ? this.old.filter((o) => o.at < [...this.rows.values()][0].at) : this.old }
+      const asks = new URLSearchParams(path.slice(6)), epoch = Number(asks.get('epoch')), known = this.model?.epoch === epoch && this.model.version === asks.get('version') ? this.model.seen : {}
+      const rest = [...this.rows.values()].filter((r) => r.epoch === epoch && r.seq > (known[r.visit] ?? 0)).sort((x, y) => x.at.localeCompare(y.at) || x.seq - y.seq)
+      return { delta: structuredClone(rest.slice(0, this.page)), more: rest.length > this.page, since: this.since, recent: structuredClone([...this.rows.values()].filter((r) => r.epoch === epoch).sort((x, y) => y.at.localeCompare(x.at)).slice(0, 60)), model: this.model?.epoch === epoch ? structuredClone(this.model) : null, old: this.rows.size ? this.old.filter((o) => o.at < [...this.rows.values()][0].at) : this.old }
     }
     if (path === 'forget') { this.rows.clear(); this.model = null; this.old = []; this.since = new Date(clock.t).toISOString(); return { ok: true, since: this.since } }
     this.posts++
@@ -127,6 +128,29 @@ describe('the instructor hears every answer', () => {
     expect(phone.unsent()).toEqual([])
   })
 
+  it('credits a strategy when what it asked is still remembered, live and when the mind is made again', async () => {
+    const server = new Server(), phone = new Phone(server).open()
+    await run(phone.core.start(bank))
+    for (let day = 0; day < 3; day++) {
+      clock.t = MONDAY + day * DAY
+      for (let i = 0; i < 30; i++) drive(phone, i % 4 > 0)
+      await wait(3000)
+    }
+    const credit = (p: Phone) => { const { brain, coach } = p.core.mind!; return { asked: brain.traces.filter((t) => t && t.move >= 0).length, seen: coach.effects.map((e) => e.n) } }
+    const live = credit(phone)
+    expect(live.asked).toBeGreaterThan(20)
+    expect(live.seen.reduce((n, x) => n + x, 0)).toBeGreaterThan(5)
+    /* An answer right after the rule card proves nothing about it. */
+    const { traces } = phone.core.mind!.brain, asked = BANK.facts.find((f) => { const t = traces[phone.core.mind!.brain.unitsOf(f.id)[0]]; return t && t.move >= 0 })!
+    clock.t += 3_600_000
+    phone.core.answered({ q: bank.question.get(asked.questions[0].id)!.q, ok: true, given: '', ms: 3000, where: 'coaching', how: how() })
+    expect(credit(phone).seen).toEqual(live.seen); phone.core.moveOn(); await wait(3000); live.asked = credit(phone).asked
+    server.model = null
+    const other = new Phone(server).open()
+    await run(other.core.start(bank)); await wait(3000)
+    expect(credit(other)).toEqual(live)
+  })
+
   it('believes someone who says it was a guess', async () => {
     const phone = new Phone(new Server()).open()
     await run(phone.core.start(bank))
@@ -146,6 +170,25 @@ describe('the instructor hears every answer', () => {
     clock.t += 9000
     phone.core.moveOn()
     expect(phone.core.recent[0].dwell).toBeUndefined()
+  })
+
+  it('hears which rules were read again on a revision card, unless measuring is paused', async () => {
+    const server = new Server(), phone = new Phone(server).open()
+    await run(phone.core.start(bank))
+    for (const id of ['a-bac', 'a-open']) { phone.core.read(id); clock.t += 60_000; phone.core.answered({ q: QUESTION.get(`${id}-1`)!, ok: true, given: '', ms: 3000, where: 'study', how: how() }) }
+    const { brain } = phone.core.mind!, i = brain.unitsOf('a-open')[0]
+    clock.t += 2 * DAY
+    const before = brain.know(i, phone.core.test)
+    for (const id of ['a-bac', 'a-open']) phone.core.read(id)
+    clock.t += 9000
+    phone.core.answered({ q: QUESTION.get('a-bac-2')!, ok: true, given: '', ms: 3000, where: 'review', how: how(), card: ['a-open'] })
+    expect(brain.know(i, phone.core.test)).toBeGreaterThan(before)
+    expect(phone.core.recent[0]).toMatchObject({ where: 'review', taught: true, shown: 6, card: ['a-open'] })
+    await wait(2000)
+    expect([...server.rows.values()].at(-1)).toMatchObject({ card: ['a-open'] })
+    phone.core.setContext(0, phone.core.test, true)
+    phone.core.answered({ q: QUESTION.get('a-bac-3')!, ok: true, given: '', ms: 0, where: 'review', how: how(), card: ['a-open'] })
+    expect(phone.core.recent[0].card).toBeUndefined()
   })
 
   it('knows when the rule was shown shortly before, in the plan too', async () => {
@@ -649,6 +692,41 @@ describe('fast parallel startup and inline delta catch-up', () => {
     expect(newMindSpy).not.toHaveBeenCalled()
   })
 
+  it('has all saved answers in, oldest first, before a new one counts', async () => {
+    const server = new Server(), first = new Phone(server).open()
+    server.page = 40
+    await run(first.core.start(bank))
+    for (let day = 0; day < 4; day++) { clock.t = MONDAY + day * DAY; for (let i = 0; i < 30; i++) drive(first, i % 4 > 0); await wait(3000) }
+    first.close(); await wait(2000)
+    /* An update cannot read the saved models any more, so they are made again from the 120 answers. Meanwhile someone goes on. */
+    server.model = { ...server.model!, version: 'before the update' }
+    clock.t += 60_000
+    const phone = new Phone(server).open(), start = phone.core.start(bank)
+    await wait(8)
+    expect(phone.core.mind).toBeUndefined()
+    ask(phone.core)
+    await run(start); await wait(5000)
+    const { brain, line } = phone.core.mind!, days = line.map((p) => p.at)
+    expect(brain.n).toBe(121); expect(days.length).toBeGreaterThan(10)
+    expect(days).toEqual([...days].sort((a, b) => a - b))
+  })
+
+  it('keeps what it has when the connection drops halfway, and gets the rest later', async () => {
+    const server = new Server(), first = new Phone(server).open()
+    server.page = 10
+    await run(first.core.start(bank))
+    for (let i = 0; i < 25; i++) drive(first)
+    await wait(3000)
+    server.model = null
+    let asked = 0
+    const send = (async (path: string, body?: unknown) => { if (asked++ === 2) throw new ApiError(0, 'offline'); return server.send(path, body) }) as World['send']
+    const phone = new Phone({ ...server, send } as Server).open()
+    await run(phone.core.start(bank))
+    expect(answers(phone)).toBe(20)
+    await wait(40_000)
+    expect(answers(phone)).toBe(25)
+  })
+
   it('chains POST /api/learn when GET /api/learn reports more: true or when model version fails to load', async () => {
     const server = new Server()
     const first = new Phone(server).open()
@@ -670,16 +748,17 @@ describe('fast parallel startup and inline delta catch-up', () => {
     }) as World['send']
     const phoneA = new Phone({ ...server, send: moreSend } as Server).open()
     await run(phoneA.core.start(bank))
-    expect(answers(phoneA)).toBe(3)
+    expect(answers(phoneA)).toBe(6)
     await wait(3000)
     expect(answers(phoneA)).toBe(6)
     expect(postsMore).toBeGreaterThan(0)
 
-    /* Case 2: server sends an incompatible model alongside delta: [] -> loadMind rejects model, client falls back to POST /api/learn with seen: {}. */
+    /* Case 2: the server's model has the right version but cannot be read, and nothing came after it. Then all answers are fetched from the start. */
+    const { MIND_VERSION } = await import('../src/lib/brainware')
     let postsMismatch = 0
     const mismatchSend = (async (path: string, body?: unknown) => {
       if (path.startsWith('learn?')) {
-        return { since: server.since, recent: structuredClone(all), model: { version: 'old-version', answers: 6, seen: {}, data: { v: 'old-version' } }, old: [], delta: [], more: false }
+        return { since: server.since, recent: structuredClone(all), model: { version: MIND_VERSION, answers: 6, seen: { [all[0].visit]: 6 }, data: { v: 'broken' } }, old: [], delta: [], more: false }
       }
       postsMismatch++
       return server.send(path, body)

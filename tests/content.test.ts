@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { QUESTIONS, RULES, rulesIn } from '../src/data'
-import { choicesFor, fitsExam, answerText } from '../src/lib/engine'
+import { NUMBERS } from '../src/data/numbers'
+import { ON_EVERY_TEST, answerText, choicesFor, fitsExam } from '../src/lib/engine'
 import { plain } from '../src/lib/points'
 
 const formatNumber = (n: number) => n.toLocaleString('en-US')
 
 describe('question bank', () => {
-  it('has 16 rules in each of six topics', () => {
-    for (const t of ['signs', 'lanes', 'yield', 'speed', 'safe', 'law'] as const) expect(rulesIn(t), t).toHaveLength(16)
+  it('has 24 rules in each of six topics, so four tests can get through all of them', () => {
+    for (const t of ['signs', 'lanes', 'yield', 'speed', 'safe', 'law'] as const) expect(rulesIn(t), t).toHaveLength(24)
   })
   it('has unique ids', () => {
     expect(new Set(RULES.map((r) => r.id)).size).toBe(RULES.length)
@@ -39,6 +40,10 @@ describe('question bank', () => {
   it('says the number in the rule wherever a question asks for one', () => {
     for (const r of RULES) for (const q of r.questions) if (q.kind === 'dial') expect(plain(r.points.join(' ')), q.id).toContain(formatNumber(q.answer))
   })
+  it('teaches every number that is on a flip card', () => {
+    const rules = RULES.map((r) => plain(r.points.join(' ')).toLowerCase().replaceAll('one third of a mile', '1/3 mile').replaceAll('six months', '6 months'))
+    for (const { cards } of NUMBERS) for (const [front, back] of cards) expect(rules.some((r) => r.includes(back.toLowerCase().replace(' in jail', ''))), `${front}: ${back}`).toBe(true)
+  })
   it('says whether all or any count when a bullet point opens a list', () => {
     for (const r of RULES) for (const [i, p] of r.points.entries()) if (p.endsWith(':')) {
       expect(i, r.id).toBe(0)
@@ -47,8 +52,9 @@ describe('question bank', () => {
   })
   it('gives every rule two exam-level questions with a note on the tempting mistake', () => {
     for (const r of RULES) {
-      const hard = r.questions.filter((q) => q.hard)
-      expect(hard, r.id).toHaveLength(2)
+      const hard = r.questions.filter((q) => q.hard), often = ON_EVERY_TEST.find((ids) => ids.includes(r.id))
+      /* Four tests share the rules of such a line. */
+      expect(hard.length, r.id).toBe(often ? Math.max(2, 4 / often.length) : 2)
       for (const q of hard) expect(q.why?.length ?? 0, q.id).toBeGreaterThan(20)
     }
   })

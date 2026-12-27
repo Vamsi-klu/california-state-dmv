@@ -29,7 +29,7 @@ export const LASTS_TEXT = {
 } as const
 
 export const KIND_TEXT: Record<Kind, string> = { mc: 'Three choices', verdict: 'Legal or not', dial: 'Numbers on a slider', order: 'Steps in order', tap: 'Tap the picture', wheels: 'Turn the wheels', pick: 'Pick the picture' }
-export const WHERE_TEXT: Record<string, string> = { study: 'Study check', test: 'Test in the seven-day plan', exam: 'Practice exam', coaching: 'Coaching', topics: 'Topic practice', 'site-test': 'One of the 20 practice tests', drive: 'Drive with your instructor' }
+export const WHERE_TEXT: Record<string, string> = { study: 'Study check', review: 'Revision', test: 'Test in the plan', exam: 'Practice exam', coaching: 'Coaching', topics: 'Topic practice', 'site-test': 'One of the 20 practice tests', drive: 'Drive with your instructor' }
 
 export type HabitGroup = 'hour' | 'place' | 'speed' | 'change' | 'reading'
 /** Every situation the habits are counted in: a label for tables, and words that finish the sentence "You do better ...". */

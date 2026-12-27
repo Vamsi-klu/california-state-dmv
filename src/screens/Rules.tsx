@@ -45,7 +45,7 @@ const List = ({ state, user, go, onHome }: Props) => {
     <main className="page rules-page">
       <Back onClick={onHome} />
       <h1>Rule book</h1>
-      <p>All {RULES.length} rules of the seven-day plan in short bullet points. Read them in order, or look one up.</p>
+      <p>All {RULES.length} rules of the plan in short bullet points. Read them in order, or look one up.</p>
       <div className="actions">
         <button type="button" className="go" onClick={() => openFromList((last ?? RULES[0]).id)}>{last ? `Go on at "${last.title}"` : 'Start with the first rule'}</button>
         {last && <button type="button" className="quiet" onClick={() => openFromList(RULES[0].id)}>Start from the first rule</button>}

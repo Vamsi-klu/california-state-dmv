@@ -58,7 +58,7 @@ const measure = async (world: 'same' | 'other', from: number): Promise<Compariso
   for (const p of policies) console.log(`  ${p.name.padEnd(26)} ${p.score.toFixed(2)}  pass ${(p.pass * 100).toFixed(1)}%  over tests ${p.overTests.join(' / ')}  coach ahead ${p.coachAhead.join(' / ')}  pass ${p.coachAheadPass.join(' / ')}`)
   const e = await testExperts(team, starter, EXPERTS_FROM + (world === 'other' ? 50_000 : 0), 240, world, LIVE)
   console.log(table(e.scores))
-  /* Is the forecast honest? On drives after some answers, and after every day of the seven-day plan. */
+  /* Is the forecast honest? On drives after some answers, and after every day of the plan. */
   const more = world === 'other' ? 50_000 : 0, sum = (rows: Honest[]): Honesty[] => [...new Set(rows.map((r) => r.after))].sort((a, b) => a - b).map((after) => {
     const g = rows.filter((r) => r.after === after), average = (f: (r: Honest) => number) => round(g.reduce((s, r) => s + f(r), 0) / g.length)
     return { after, learners: g.length, said: average((r) => r.said), true: average((r) => r.true), inside: average((r) => (r.true >= r.low && r.true <= r.high ? 1 : 0)), wide: average((r) => r.high - r.low) }
@@ -98,7 +98,7 @@ export interface Comparison {
   learners: number
   /** Score before any practice. */
   before: number
-  /** On drives with the coach, by answers, and in the seven-day plan, by day. */
+  /** On drives with the coach, by answers, and in the plan, by day. */
   forecast: { answers: Honesty[]; days: Honesty[] }
   policies: PolicyScore[]
   /** Answers that were predicted. */

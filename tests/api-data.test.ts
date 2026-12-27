@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { setDb } from '../server/db'
 import { cleanEvent } from '../server/events'
 import { freshState } from '../src/lib/engine'
+import { APP } from '../src/lib/version'
 import { Browser, PASS, db, ev, join } from './api-helpers'
 
 describe('progress', () => {
@@ -35,6 +36,48 @@ describe('progress', () => {
       expect(r.json).toMatchObject({ rev: 0, state: null, code: 'newer' })
     }
     expect((await b.post('sync', { rev: 0, state })).json).toEqual({ rev: 1 })
+  })
+  it('does not let a page from before an update replace what the updated app saved', async () => {
+    const { b } = await join(), page = { 'x-app': '' }, { app: _, ...before } = freshState()
+    /* Until the updated app has saved something, the old page works as always. */
+    expect((await b.post('sync', { rev: 0, state: before }, page)).json).toEqual({ rev: 1 })
+    expect((await b.get('me', page)).json).toMatchObject({ rev: 1 })
+    expect((await b.post('sync', { rev: 1, state: { ...freshState(), reason: 'new rules' } })).json).toEqual({ rev: 2 })
+    /* It does not get to see that progress either. It would show the parts it does not know wrong. */
+    expect(await b.get('me', page)).toMatchObject({ status: 426, json: { code: 'old' } })
+    /* An old page hands on the version it was given, so what it claims in there does not count. */
+    for (const rev of [1, 2]) {
+      const r = await b.post('sync', { rev, state: { ...before, app: APP }, events: [ev('screen', { name: `rev ${rev}` })] }, page)
+      expect(r.status).toBe(426)
+      expect(r.json).toMatchObject({ code: 'old', error: 'This page is out of date. Reload it to go on.' })
+    }
+    expect((await b.get('me')).json).toMatchObject({ rev: 2, state: { reason: 'new rules' } })
+    expect((await b.get('activity')).json.events.filter((e: { type: string }) => e.type === 'screen')).toHaveLength(2)
+    /* After a reload it goes on. A version that is not a number counts as the first one. */
+    expect((await b.post('sync', { rev: 2, state: { ...freshState(), app: 'x' } })).json).toEqual({ rev: 3 })
+    expect((await b.post('sync', { rev: 3, state: before }, page)).json).toEqual({ rev: 4 })
+  })
+  it('asks for a reload before someone logs in on a page from before the update, and uses nothing up', async () => {
+    const { username, code } = await join(undefined, { state: { ...freshState(), reason: 'new rules' } }), old = new Browser(), page = { 'x-app': '' }
+    expect((await old.post('login', { username, password: 'not the password' }, page)).status).toBe(401)
+    for (const r of [await old.post('login', { username, password: PASS }, page), await old.post('recover', { username, code, password: 'purple kettle ninety' }, page)]) expect(r).toMatchObject({ status: 426, set: null, json: { code: 'old', error: 'This page is out of date. Reload it to go on.' } })
+    /* The same password and code still work after the reload. */
+    expect((await old.post('login', { username, password: PASS })).status).toBe(200)
+    expect((await old.post('recover', { username, code, password: 'purple kettle ninety' })).status).toBe(200)
+  })
+  it('lets nobody log out on a page from before the update, because that would delete what a newer one has not sent yet', async () => {
+    const { b } = await join()
+    expect(await b.post('logout', {}, { 'x-app': '' })).toMatchObject({ status: 426, set: null, json: { error: 'This page is out of date. Reload it to go on.' } })
+    expect((await b.get('me')).status).toBe(200)
+    expect((await b.post('logout', {}, { 'x-app': String(APP + 1) })).status).toBe(200)
+    expect((await b.get('me')).status).toBe(401)
+  })
+  it('goes on saving after a newer version of the app was taken back', async () => {
+    const { b } = await join()
+    expect((await b.post('sync', { rev: 0, state: { ...freshState(), app: APP + 1 } }, { 'x-app': String(APP + 1) })).json).toEqual({ rev: 1 })
+    /* The pages of this version are the newest there are now. Older ones still have to wait. */
+    expect((await b.post('sync', { rev: 1, state: freshState() }, { 'x-app': '' })).status).toBe(426)
+    expect((await b.post('sync', { rev: 1, state: freshState() })).json).toEqual({ rev: 2 })
   })
   it('returns 401 instead of 500 when the account is deleted during a sync conflict', async () => {
     const { b, id } = await join()

@@ -2,30 +2,38 @@ import { CONCEPT, QUESTION, RULES, rulesIn } from '../data'
 import { ROAD_LOOK, SHAPE_LOOK } from '../data/looks'
 import type { DialQ, Question, Scene, TopicId, Visual } from '../data'
 import type { Drill, Mark } from './bank'
+import { APP } from './version'
 
-/* ---------- The plan: three days to learn, four days of tests with coaching ---------- */
+/* ---------- The plan: three days to learn, one to revise, four days of tests with coaching ---------- */
 
-/** Rules are learned four at a time, then checked four at a time. */
+/** Rules are learned four at a time, then checked four at a time. On the revision day four of them share a card. */
 export const BLOCK = 4
+/** A sitting without rest stops. */
+export const NO_STOPS = 32
 export const EXAM_LEN = 36
 /** DMV publishes an 80% pass mark. 80% of 36 is 28.8, so 29. */
 export const EXAM_PASS = Math.ceil(EXAM_LEN * 0.8)
 /** Mistakes coached in one sitting. The rest wait their turn. */
 export const LESSON_CAP = 10
 
-export type DayNo = 1 | 2 | 3 | 4 | 5 | 6 | 7
-export type DayPlan = { day: DayNo; place: string; title: string } & ({ kind: 'study'; topics: TopicId[] } | { kind: 'test' })
+/** Names a stop for good, because saved progress uses it. It is not its place in the route: revision came later, so it is 8 but the fourth day. */
+export type StopId = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8
+export type DayPlan = { day: StopId; place: string; title: string } & ({ kind: 'study'; topics: TopicId[] } | { kind: 'review' } | { kind: 'test' })
+/** The route, in order. */
 export const DAYS: DayPlan[] = [
   { day: 1, kind: 'study', topics: ['signs', 'lanes'], title: 'Signs, signals and lanes', place: 'Redwood Coast' },
   { day: 2, kind: 'study', topics: ['yield', 'speed'], title: 'Who goes first, speed and parking', place: 'Golden Gate' },
   { day: 3, kind: 'study', topics: ['safe', 'law'], title: 'Emergencies and the law', place: 'Yosemite' },
+  { day: 8, kind: 'review', title: 'Revision', place: 'Monterey' },
   { day: 4, kind: 'test', title: 'Practice test 1', place: 'Big Sur' },
   { day: 5, kind: 'test', title: 'Practice test 2', place: 'Santa Monica' },
   { day: 6, kind: 'test', title: 'Practice test 3', place: 'Joshua Tree' },
   { day: 7, kind: 'test', title: 'Final test', place: 'San Diego' },
 ]
-export const planFor = (day: DayNo): DayPlan => DAYS[day - 1]
-export const rulesForDay = (day: DayNo): string[] => { const p = planFor(day); return p.kind === 'study' ? p.topics.flatMap((t) => rulesIn(t).map((r) => r.id)) : [] }
+/** Which day of the plan a stop is, counted from 1. */
+export const dayNumber = (day: StopId): number => DAYS.findIndex((d) => d.day === day) + 1
+export const planFor = (day: StopId): DayPlan => DAYS[dayNumber(day) - 1]
+export const rulesForDay = (day: StopId): string[] => { const p = planFor(day); return p.kind === 'study' ? p.topics.flatMap((t) => rulesIn(t).map((r) => r.id)) : [] }
 
 /* ---------- State ---------- */
 
@@ -49,16 +57,17 @@ export interface ConceptState {
 }
 
 export interface Session {
-  kind: 'study' | 'test' | 'exam'
-  day?: DayNo
+  kind: 'study' | 'review' | 'test' | 'exam'
+  day?: StopId
+  /** The questions. A review adds them card by card. */
   items: string[]
   answers: Record<string, boolean>
   /** What was picked, in words. */
   given: Record<string, string>
   idx: number
-  /** Questions between rest stops. */
+  /** Questions between rest stops, or cards on the revision day. */
   leg: number
-  /** Study only: the rules in teaching order, and how many cards have been read. */
+  /** Study and review: the rules in order, and how many cards have been read. A study card has one rule, a review card has four. */
   rules?: string[]
   learned?: number
 }
@@ -73,14 +82,16 @@ export const keepBest = (now: ExamResult, ...others: (ExamResult | undefined)[])
 
 export interface State {
   v: 2
+  /** The version of the app that saved this. */
+  app: number
   testDate?: string
   reason?: string
   sound: boolean
-  leg: 4 | 8 | 32
+  leg: 4 | 8 | typeof NO_STOPS
   driveAhead: boolean
   concepts: Record<string, ConceptState>
   asked: Record<string, number>
-  days: Partial<Record<DayNo, DayResult>>
+  days: Partial<Record<StopId, DayResult>>
   exams: ExamResult[]
   activeDates: string[]
   session?: Session
@@ -101,7 +112,7 @@ export interface State {
 }
 
 export const freshState = (): State => ({
-  v: 2, sound: true, leg: 4, driveAhead: false, concepts: {}, asked: {}, days: {}, exams: [], activeDates: [],
+  v: 2, app: APP, sound: true, leg: 4, driveAhead: false, concepts: {}, asked: {}, days: {}, exams: [], activeDates: [],
 })
 
 /* ---------- Dates (always the learner's local calendar) ---------- */
@@ -146,15 +157,15 @@ const interactive = (q: Question): boolean => q.kind !== 'mc'
 
 /**
  * Picks a question for a rule. Fresh questions come first, and among those the ones for the purpose:
- * hands-on or exam-level while studying, exam-level in tests and coaching.
+ * hands-on or exam-level while studying, exam-level in tests and coaching. Revision leaves the exam-level ones for the tests.
  * Never repeats the one that was just missed, so a retest checks the rule and not the wording.
  */
-export const pickQuestion = (s: State, concept: string, purpose: 'study' | 'test' | 'coach', rand: Rand = Math.random): Question => {
+export const pickQuestion = (s: State, concept: string, purpose: 'study' | 'review' | 'test' | 'coach', rand: Rand = Math.random): Question => {
   const all = CONCEPT.get(concept)!.questions.filter((q) => purpose !== 'test' || fitsExam(q))
   const last = s.concepts[concept]?.lastMissedQ
   const pool = all.length > 1 ? all.filter((q) => q.id !== last) : all
   /* Studying uses the hands-on questions first, which saves the exam-level ones for the tests. */
-  const fit = (q: Question) => (purpose === 'study' && interactive(q) ? 0 : q.hard ? 1 : 2)
+  const fit = (q: Question) => (purpose === 'review' ? (q.hard ? 2 : interactive(q) ? 0 : 1) : purpose === 'study' && interactive(q) ? 0 : q.hard ? 1 : 2)
   const score = (q: Question) => (s.asked[q.id] ?? 0) * 3 + fit(q)
   const least = Math.min(...pool.map(score))
   const best = pool.filter((q) => score(q) === least)
@@ -162,32 +173,62 @@ export const pickQuestion = (s: State, concept: string, purpose: 'study' | 'test
 }
 
 /** Rules in teaching order, and one question each. Questions are shuffled inside each block of four. */
-export const buildStudy = (s: State, day: DayNo, rand: Rand = Math.random): { rules: string[]; items: string[] } => {
-  const rules = rulesForDay(day).filter((id) => !s.concepts[id]?.studied)
+export const buildStudy = (s: State, day: StopId, rand: Rand = Math.random): { rules: string[]; items: string[] } => {
+  const rules = unread(s, day)
   const items: string[] = []
   for (let i = 0; i < rules.length; i += BLOCK) items.push(...shuffle(rules.slice(i, i + BLOCK), rand).map((id) => pickQuestion(s, id, 'study', rand).id))
   return { rules, items }
 }
 
+/** From here on a rule was right in a test already. */
+const TESTED = 6
 /** How much a rule needs testing. Lower comes first. */
 const need = (s: State, id: string, today: string): number => {
   const c = s.concepts[id]
   if (c?.seen && (c.needsLesson || !c.lastRight)) return 0
-  if (c?.dueOn && c.dueOn <= today) return 1
+  /* Someone who drives ahead can have the next test on the same day. */
+  if (c?.dueOn && (s.driveAhead || c.dueOn <= today)) return 1
   if (!c?.seen) return 2
-  if (c.wrong > 0) return 3
-  /* Known rules: never tested first, then the ones with the most unused exam-level questions. */
-  return (c.tested ? 7 : 4) + CONCEPT.get(id)!.questions.filter((q) => q.hard && s.asked[q.id]).length
+  const hard = CONCEPT.get(id)!.questions.filter((q) => q.hard), used = hard.filter((q) => s.asked[q.id]).length
+  /* Never in a test: first the ones that were missed before, and last the ones that have no new exam-level question. */
+  if (!c.tested) return c.wrong > 0 ? 3 : used < hard.length ? 4 : 5
+  /* Right in a test since the last miss. The others go first now, so that one early mistake does not take their place in every test. */
+  return c.wrong > 0 ? TESTED : TESTED + 1 + used
 }
 
-/** At least four questions per topic. The other twelve go wherever the learner is weakest, up to nine in one topic. */
+const TOPICS: TopicId[] = ['signs', 'lanes', 'yield', 'speed', 'safe', 'law']
+
+/**
+ * On every test here: blood alcohol, the rights of people on foot and fleeing from police, because the law puts them on every real test (California Vehicle Code 1666 and 1666.1),
+ * and the sale of a vehicle, which DMV's report 196 from 2002 adds. One rule of each line comes up.
+ */
+export const ON_EVERY_TEST: string[][] = [['a-bac', 'a-bacwhat'], ['y-ped', 'y-people', 'y-walk', 'y-blind'], ['a-flee'], ['a-days']]
+const LINES = new Set(ON_EVERY_TEST.flat())
+
+/** One question from each line above, and at least four per topic. The others go wherever the learner is weakest, up to nine in one topic. */
 export const buildTest = (s: State, today: string, rand: Rand = Math.random): string[] => {
-  const topics: TopicId[] = ['signs', 'lanes', 'yield', 'speed', 'safe', 'law']
-  const ranked = (ids: string[]) => shuffle(ids, rand).sort((a, b) => need(s, a, today) - need(s, b, today))
-  const byTopic = topics.map((t) => ranked(rulesIn(t).map((r) => r.id)))
-  const picked = byTopic.flatMap((ids) => ids.slice(0, 4))
-  picked.push(...ranked(byTopic.flatMap((ids) => ids.slice(4, 9))).slice(0, EXAM_LEN - picked.length))
-  return shuffle(picked, rand).map((id) => pickQuestion(s, id, 'test', rand).id)
+  const ranked = (ids: string[]) => shuffle(ids, rand).map((id) => ({ id, need: need(s, id, today) })).sort((a, b) => a.need - b.need)
+  const always = new Set(ON_EVERY_TEST.map((ids) => ranked(ids)[0].id))
+  const lines = shuffle(TOPICS, rand).map((t) => {
+    /* The other rules of those lines wait, unless they are needed now. A later test asks about the same lines again. */
+    const place = (x: { id: string; need: number }) => (always.has(x.id) ? 0 : LINES.has(x.id) && x.need >= 4 ? 2 : 1)
+    const first = ranked(rulesIn(t).map((r) => r.id)).sort((a, b) => place(a) - place(b))
+    return { picked: first.slice(0, 4), next: first.slice(4, 9), waiting: first.slice(4).filter((x) => x.need < TESTED).length }
+  })
+  /* Between topics that need it equally, the one with the most rules still waiting for a test goes first. So without a miss the four tests get through nearly every rule. */
+  const level = (n: number) => (n >= 4 && n < TESTED ? 4 : n)
+  for (let n = 4 * TOPICS.length; n < EXAM_LEN; n++) {
+    const line = lines.filter((l) => l.next.length).sort((a, b) => level(a.next[0].need) - level(b.next[0].need) || b.waiting - a.waiting)[0]
+    line.picked.push(line.next.shift()!)
+    line.waiting--
+  }
+  return shuffle(lines.flatMap((l) => l.picked), rand).map(({ id }) => pickQuestion(s, id, 'test', rand).id)
+}
+
+/** All rules for the revision day. The topic with the most misses comes first, so stopping early leaves out what is known best. */
+export const buildReview = (s: State): string[] => {
+  const missed = (t: TopicId) => { const all = rulesIn(t); return all.filter((r) => s.concepts[r.id]?.wrong).length / all.length }
+  return [...TOPICS].sort((a, b) => missed(b) - missed(a)).flatMap((t) => rulesIn(t).map((r) => r.id))
 }
 
 /** Rules missed before today, worst first. This is the coaching that opens each day. */
@@ -235,27 +276,47 @@ export const record = (s: State, qid: string, ok: boolean, today: string, where:
 
 /* ---------- Sessions ---------- */
 
-export const startDay = (s: State, day: DayNo, today: string, rand: Rand = Math.random): State => {
-  if (planFor(day).kind === 'test') return startTest(s, today, day, rand)
+/** Tests and practice exams give no hints. Study and review do. */
+export const isTest = (ses: Pick<Session, 'kind'>): boolean => ses.kind === 'test' || ses.kind === 'exam'
+
+export const startDay = (s: State, day: StopId, today: string, rand: Rand = Math.random): State => {
+  const { kind } = planFor(day)
+  if (kind === 'test') return startTest(s, today, day, rand)
+  if (kind === 'review') return { ...s, session: { kind, day, rules: buildReview(s), items: [], learned: 0, answers: {}, given: {}, idx: 0, leg: s.leg } }
   const { rules, items } = buildStudy(s, day, rand)
   return { ...s, session: { kind: 'study', day, rules, items, learned: 0, answers: {}, given: {}, idx: 0, leg: s.leg } }
 }
-export const startTest = (s: State, today: string, day?: DayNo, rand: Rand = Math.random): State => ({
+export const startTest = (s: State, today: string, day?: StopId, rand: Rand = Math.random): State => ({
   ...s, session: { kind: day ? 'test' : 'exam', day, items: buildTest(s, today, rand), answers: {}, given: {}, idx: 0, leg: EXAM_LEN },
 })
 
 /** While studying: the card to read now, or nothing when it is time for questions. */
 export const studyCard = (ses: Session): { rule: string; left: number } | undefined => {
-  if (!ses.rules) return undefined
+  if (ses.kind !== 'study' || !ses.rules) return undefined
   const learned = ses.learned ?? 0
   const end = Math.min((Math.floor(ses.idx / BLOCK) + 1) * BLOCK, ses.rules.length)
   return learned < end ? { rule: ses.rules[learned], left: end - learned } : undefined
 }
 
-/** One thing a study session showed: a rule card, or the question at this place. */
-export type Shown = { rule: string } | { at: number }
-/** Everything shown before the card or question that is up now, in that order: four cards, their four questions, the next four cards. */
+/** The four rules on a review card. */
+export const reviewRules = (ses: Session, card: number): string[] => ses.rules?.slice(card * BLOCK, (card + 1) * BLOCK) ?? []
+export const reviewCards = (ses: Session): number => Math.ceil((ses.rules?.length ?? 0) / BLOCK)
+/** While reviewing: the number of the card to go over now, or nothing while its questions wait and at the end. */
+export const reviewCard = (ses: Session): number | undefined => {
+  const card = ses.learned ?? 0
+  return ses.kind === 'review' && ses.idx >= ses.items.length && card < reviewCards(ses) ? card : undefined
+}
+/** Everything is read and answered. */
+export const sessionOver = (ses: Session): boolean => ses.idx >= ses.items.length && reviewCard(ses) === undefined
+
+/** One thing a session showed: a rule card, a review card, or the question at this place. */
+export type Shown = { rule: string } | { card: number } | { at: number }
+/** Everything shown before the card or question that is up now, in that order: four cards, their four questions, the next four cards. In a review, each card and then its questions. */
 export const shownBefore = (ses: Session): Shown[] => {
+  if (ses.kind === 'review') return Array.from({ length: ses.learned ?? 0 }, (_, card): Shown[] => {
+    const rules = reviewRules(ses, card)
+    return [{ card }, ...ses.items.slice(0, ses.idx).flatMap((id, at) => (rules.includes(QUESTION.get(id)!.concept) ? [{ at }] : []))]
+  }).flat()
   const out: Shown[] = [], rules = ses.rules?.slice(0, ses.learned ?? 0) ?? []
   for (let from = 0; from <= ses.idx; from += BLOCK) {
     out.push(...rules.slice(from, from + BLOCK).map((rule) => ({ rule })))
@@ -275,13 +336,38 @@ export const markStudied = (s: State, today: string): State => {
   }
 }
 
+/**
+ * A review card was gone over. Asks about each rule the learner was not sure of, and those come first in the next tests.
+ * Sure of all four? Then it asks about the one that needs it most.
+ */
+export const markReviewed = (s: State, unsure: string[], today: string, rand: Rand = Math.random): State => {
+  const ses = s.session!, card = reviewCard(ses)
+  if (card === undefined) return s
+  const rules = reviewRules(ses, card), doubts = rules.filter((id) => unsure.includes(id))
+  const ask = doubts.length ? doubts : shuffle(rules, rand).sort((a, b) => need(s, a, today) - need(s, b, today)).slice(0, 1)
+  return {
+    ...s, activeDates: touch(s, today),
+    concepts: { ...s.concepts, ...Object.fromEntries(doubts.map((id) => [id, { ...(s.concepts[id] ?? blank), dueOn: addDays(today, 1) }])) },
+    session: { ...ses, learned: card + 1, items: [...ses.items, ...ask.map((id) => pickQuestion(s, id, 'review', rand).id)] },
+  }
+}
+
+/** With the first question after a review card: the rules on that card that get no question. */
+export const alsoRead = (ses: Session): string[] | undefined => {
+  if (ses.kind !== 'review' || !ses.learned || ses.idx >= ses.items.length) return undefined
+  const rules = reviewRules(ses, ses.learned - 1), asked = ses.items.map((id) => QUESTION.get(id)!.concept)
+  const first = asked.findIndex((id) => rules.includes(id)), rest = rules.filter((id) => !asked.includes(id))
+  return ses.idx === first && rest.length ? rest : undefined
+}
+
 export const answer = (s: State, ok: boolean, today: string, given = ''): State => {
   const ses = s.session!
   const qid = ses.items[ses.idx]
   if (!qid || qid in ses.answers) return s
-  const next = record(s, qid, ok, today, 'quiz', given)
   const id = QUESTION.get(qid)!.concept
-  if (ses.kind !== 'study') next.concepts[id] = { ...next.concepts[id], tested: true }
+  /* In a review the rule was just read again, so a right answer fixes a miss the way coaching does. */
+  const next = record(s, qid, ok, today, ses.kind === 'review' && s.concepts[id]?.needsLesson ? 'coach' : 'quiz', given)
+  if (isTest(ses)) next.concepts[id] = { ...next.concepts[id], tested: true, ...(ok ? { dueOn: undefined } : {}) }
   return {
     ...next,
     session: { ...ses, answers: { ...ses.answers, [qid]: ok }, given: { ...ses.given, [qid]: given } },
@@ -313,32 +399,49 @@ export const finishSession = (s: State, today: string): State => {
   if (!ses) return s
   const { right, total, missed } = sessionScore(ses)
   const next: State = { ...s, session: undefined, activeDates: touch(s, today) }
-  if (ses.day) next.days = { ...s.days, [ses.day]: { on: today, right, total, missed } }
-  if (ses.kind !== 'study') next.exams = [...s.exams, { on: today, right, total }]
+  if (ses.day) {
+    /* A finished study day that opened again for new rules keeps its date and adds up. */
+    const was = ses.kind === 'study' ? s.days[ses.day] : undefined
+    next.days = { ...s.days, [ses.day]: was ? { on: was.on, right: was.right + right, total: was.total + total, missed: [...was.missed, ...missed] } : { on: today, right, total, missed } }
+  }
+  if (isTest(ses)) next.exams = [...s.exams, { on: today, right, total }]
   return next
 }
 
+type Done = Pick<State, 'days' | 'concepts'>
+/** Rules of a study day that have not been read yet. */
+export const unread = (s: Done, day: StopId): string[] => rulesForDay(day).filter((id) => !s.concepts[id]?.studied)
+/** A study day that got new rules after it was finished is open again, for just those. */
+export const dayDone = (s: Done, day: StopId): boolean => !!s.days[day] && !unread(s, day).length
+
 export type DayStatus = 'done' | 'open' | 'tomorrow' | 'later'
-export const dayStatus = (s: State, day: DayNo, today: string): DayStatus => {
-  if (s.days[day]) return 'done'
-  if (day === 1) return 'open'
-  const prev = s.days[(day - 1) as DayNo]
-  if (!prev) return 'later'
-  return prev.on < today || s.driveAhead ? 'open' : 'tomorrow'
+export const dayStatus = (s: State, day: StopId, today: string): DayStatus => {
+  if (dayDone(s, day)) return 'done'
+  const prev = DAYS[dayNumber(day) - 2]
+  if (prev && !dayDone(s, prev.day)) return 'later'
+  /* One new day at a time. A day that only got new rules does not have to wait. */
+  if (!prev || s.days[day] || s.driveAhead) return 'open'
+  return Object.values(s.days).every((r) => r.on < today) ? 'open' : 'tomorrow'
 }
 
-export const currentDay = (s: State): DayNo => (DAYS.find((d) => !s.days[d.day])?.day ?? 7)
-export const tripDone = (s: State): boolean => DAYS.every((d) => s.days[d.day])
+export const currentDay = (s: State): StopId => (DAYS.find((d) => !dayDone(s, d.day)) ?? DAYS[DAYS.length - 1]).day
+export const tripDone = (s: State): boolean => DAYS.every((d) => dayDone(s, d.day))
+/** The stop that was finished last. */
+export const lastDone = (s: State): StopId | undefined => {
+  const done = DAYS.filter((d) => s.days[d.day]).map((d) => ({ day: d.day, on: s.days[d.day]!.on }))
+  return done.sort((a, b) => a.on.localeCompare(b.on)).at(-1)?.day
+}
 
 /* ---------- Progress ---------- */
 
-/** Pieces of the day's postcard: one per rule studied, or one per test question answered. */
-export const pieces = (s: State, day: DayNo): { shown: number; of: number } => {
-  const plan = planFor(day)
-  const of = plan.kind === 'study' ? rulesForDay(day).length : EXAM_LEN
-  if (s.days[day]) return { shown: of, of }
-  if (plan.kind === 'study') return { shown: rulesForDay(day).filter((id) => s.concepts[id]?.studied).length, of }
-  return { shown: s.session?.day === day ? Object.keys(s.session.answers).length : 0, of }
+/** Pieces of the day's postcard: one per rule studied, one per review card, or one per test question answered. */
+export const pieces = (s: State, day: StopId): { shown: number; of: number } => {
+  const { kind } = planFor(day)
+  const of = kind === 'study' ? rulesForDay(day).length : kind === 'review' ? Math.ceil(RULES.length / BLOCK) : EXAM_LEN
+  if (dayDone(s, day)) return { shown: of, of }
+  if (kind === 'study') return { shown: of - unread(s, day).length, of }
+  const ses = s.session?.day === day ? s.session : undefined
+  return { shown: !ses ? 0 : kind === 'review' ? ses.learned ?? 0 : Object.keys(ses.answers).length, of }
 }
 
 export const solidCount = (s: State): number => RULES.filter((r) => s.concepts[r.id]?.lastRight).length
@@ -383,6 +486,11 @@ export const targetText = (scene: Scene, id: string): string => {
   return id === 'ped' ? 'The pedestrian' : `The ${id} car`
 }
 
+/** The question that got this answer. After an update there can be another one under the same id, and then what was picked is not among its answers. */
+export const askedThen = (id: string, given?: unknown): Question | undefined => {
+  const q = QUESTION.get(id)
+  return q?.kind === 'mc' && typeof given === 'string' && given && !q.a.includes(given) ? undefined : q
+}
 export const answerText = (q: Question): string => {
   switch (q.kind) {
     case 'mc': return q.a[0]
@@ -400,7 +508,7 @@ export const visualText = (v: Visual): string => (v.t === 'road' ? ROAD_LOOK[v.i
 
 /* ---------- Loading saved progress ---------- */
 
-type Old = Omit<State, 'v' | 'leg'> & { v: 1 | 2; leg: number }
+type Old = Omit<State, 'v' | 'leg' | 'app'> & { v: 1 | 2; leg: number; app?: number }
 const valid = (x: unknown): x is Old => {
   const s = x as Old
   return !!s && (s.v === 1 || s.v === 2) && typeof s.concepts === 'object' && !!s.concepts && typeof s.asked === 'object' && !!s.asked
@@ -418,17 +526,18 @@ const upgrade = (s: Old): State => {
     if (kind !== 'study' || !ids.every((id) => concepts[id]?.studied)) break
     days[day] = { on, right: ids.filter((id) => concepts[id].lastRight).length, total: ids.length, missed: [] }
   }
-  return { ...s, v: 2, leg: s.leg === 8 ? 8 : s.leg === 4 ? 4 : 32, concepts, days, session: undefined }
+  return { ...s, v: 2, app: APP, leg: s.leg === 8 ? 8 : s.leg === 4 ? 4 : NO_STOPS, concepts, days, session: undefined }
 }
 
 /** Drops anything that points at a question or rule this version does not have. */
 const clean = (old: Old): State => {
   const s = upgrade(old)
   const ses = s.session
-  const okSession = ses && Array.isArray(ses.items) && ses.items.length > 0 && ses.items.every((id) => QUESTION.has(id)) && ses.idx <= ses.items.length
-    && (ses.kind !== 'study' || (ses.rules?.length === ses.items.length && ses.rules.every((id) => CONCEPT.has(id))))
+  const okRules = !!ses?.rules?.length && ses.rules.every((id) => CONCEPT.has(id))
+  const okSession = ses && Array.isArray(ses.items) && ses.items.every((id) => QUESTION.has(id)) && ses.idx <= ses.items.length
+    && (ses.kind === 'review' ? okRules : ses.items.length > 0 && (ses.kind !== 'study' || (okRules && ses.rules!.length === ses.items.length)))
   return {
-    ...freshState(), ...s,
+    ...freshState(), ...s, app: APP,
     concepts: Object.fromEntries(Object.entries(s.concepts).filter(([id]) => CONCEPT.has(id))),
     session: okSession ? { ...ses, given: ses.given ?? {} } : undefined,
   }

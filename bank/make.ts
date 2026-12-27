@@ -1,16 +1,8 @@
 import type { Draft } from '../src/data/author.ts'
-import type { Question, RoadSignId, Scene, ShapeId, Visual } from '../src/data/types.ts'
+import type { Question, Scene } from '../src/data/types.ts'
 import type { BankTopic, Fact } from './types.ts'
 
-export { dial, hand, illegal, legal, lines, mc, order, scene, signal, tap, wheels } from '../src/data/author.ts'
-
-export const R = (id: RoadSignId): Visual => ({ t: 'road', id })
-export const S = (id: ShapeId): Visual => ({ t: 'shape', id })
-/** Adds a picture to a question. */
-export const road = (id: RoadSignId): { visual: Visual } => ({ visual: R(id) })
-export const shape = (id: ShapeId): { visual: Visual } => ({ visual: S(id) })
-/** Tap the right picture. The first one is the answer. */
-export const pick = (q: string, right: Visual, ...wrong: Visual[]) => ({ kind: 'pick', q, options: [right, ...wrong] }) as unknown as Draft
+export { R, S, dial, hand, illegal, legal, lines, mc, order, pick, road, scene, shape, signal, tap, wheels } from '../src/data/author.ts'
 
 type Loose = Omit<Fact, 'topic'>
 /** `from` is a list like "1.8 3.6". `see` is "page/Heading". */

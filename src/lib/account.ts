@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import { freshState, load, parseState } from './engine'
 import type { State } from './engine'
 import { mergeStates } from './merge'
+import { APP } from './version'
 
 export interface Account { id: string; username: string }
 export interface SignedIn { user: Account; state: unknown; rev: number; recoveryCode?: string; bankVersion?: string | number }
@@ -24,7 +25,7 @@ const PATIENCE = 20_000
 export const api = async <T,>(path: string, body?: unknown, keepalive: boolean | number = false): Promise<T> => {
   let res: Response
   /* Safari before version 16 has no such timer and just waits. */
-  const who: Record<string, string> = speaker ? { 'x-user': speaker } : {}, signal = AbortSignal.timeout?.(PATIENCE)
+  const who: Record<string, string> = { 'x-app': String(APP), ...(speaker ? { 'x-user': speaker } : {}) }, signal = AbortSignal.timeout?.(PATIENCE)
   const payload = body === undefined ? undefined : JSON.stringify(body)
   const keep = typeof keepalive === 'number' ? payload !== undefined && payload.length < keepalive : keepalive
   try {
@@ -75,8 +76,10 @@ export const names = (start: string): string[] => {
 }
 /** The progress stored under this name, or a fresh start. Goes through `read`, so it also finds what the browser refused to store. */
 export const saved = (k: string): State => load(k, { getItem: read })
+/** Progress is kept under the version of the app. A page from before an update can stay open for days and keeps only what it knows, so it must not write where the updated app reads. */
+const progressKeys = (id: string, app: number) => { const v = app > 1 ? `:${app}` : ''; return { state: `trip:${id}:state${v}`, rev: `trip:${id}:rev${v}`, dirty: `trip:${id}:dirty${v}` } }
 export const keys = (id: string) => ({
-  state: `trip:${id}:state`, rev: `trip:${id}:rev`, dirty: `trip:${id}:dirty`, events: `trip:${id}:events`,
+  ...progressKeys(id, APP), events: `trip:${id}:events`,
   /* The instructor: what it learned, and answers still to be sent, a list for each time the app was opened. */
   mind: `trip:${id}:mind`, signals: `trip:${id}:signals:`,
   /* The rule last open in the rule book, to go on from there. */
@@ -103,9 +106,33 @@ export const guestProgress = (): State | null => {
 }
 export const clearGuest = () => write(GUEST, null)
 
+/**
+ * Takes over the progress that earlier versions of the app left in this browser. Right after an update that is all there is.
+ * Later it comes from a page that is still open from before. Then only what it could not send yet counts, because it may have dropped what it did not know.
+ */
+export const takeOver = (id: string) => {
+  const k = keys(id)
+  for (let app = 1; app < APP; app++) {
+    const was = progressKeys(id, app), old = parseState(read(was.state)), only = read(k.state) === null
+    if (old && (only || read(was.dirty))) {
+      /* Settings carry no date. They come from the one that heard from the server last: usually the updated app, after a rollback the older one. */
+      const later = Number(read(was.rev) ?? 0) > Number(read(k.rev) ?? 0)
+      write(k.state, JSON.stringify(only ? old : later ? mergeStates(old, saved(k.state)) : mergeStates(saved(k.state), old)))
+      /* How it compares with the server is not known. With 0, whatever the server has is combined with it. */
+      if (only) write(k.rev, '0')
+      if (read(was.dirty)) write(k.dirty, '1')
+    }
+    for (const name of Object.values(was)) write(name, null)
+  }
+}
+
+/** Whether an older version of the app left something here that the server does not have. */
+const olderWork = (id: string): boolean => Array.from({ length: APP - 1 }, (_, i) => progressKeys(id, i + 1)).some((was) => read(was.dirty) && read(was.state))
+
 /** Puts what the server sent next to what this browser has, keeping both. */
 export const settle = (a: SignedIn, extra?: State | null) => {
   const k = keys(a.user.id)
+  takeOver(a.user.id)
   const server = parseState(a.state)
   const local = read(k.dirty) ? parseState(read(k.state)) : null
   let state = server ?? local ?? freshState()
@@ -152,9 +179,9 @@ export const drainSync = async (isBusy: () => boolean, pending: () => number, ru
 
 /* ---------- Progress that follows the account ---------- */
 
-/** `failed`: the server had a problem. The app tries again by itself. */
-export type SyncStatus = 'saved' | 'saving' | 'offline' | 'failed'
-const trouble = (e: unknown): SyncStatus => ((e as ApiError).status === 0 ? 'offline' : 'failed')
+/** `failed`: the server had a problem. The app tries again by itself. `old`: a newer version of the app saved progress since this page was opened. */
+export type SyncStatus = 'saved' | 'saving' | 'offline' | 'failed' | 'old'
+const trouble = (e: unknown): SyncStatus => { const { status } = e as ApiError; return status === 0 ? 'offline' : status === 426 ? 'old' : 'failed' }
 type Update = State | ((s: State) => State)
 
 /**
@@ -166,6 +193,7 @@ export const useAccountState = (user: Account, onSignedOut: () => void) => {
   const [state, set] = useState<State>(() => {
     speakFor(user.id)
     if (settledUser && settledUser.id === user.id && Date.now() - settledUser.at < SETTLED_MS) return settledUser.state
+    takeOver(user.id)
     /* Nothing is saved here, so there is nothing to send either. What the server has comes with the first reply. */
     if (read(k.state) === null) write(k.dirty, null)
     return saved(k.state)
@@ -179,6 +207,8 @@ export const useAccountState = (user: Account, onSignedOut: () => void) => {
   const busy = useRef(false)
   const lastPull = useRef(0)
   const lastLeave = useRef(0)
+  /** The server said that this page is from before an update. Only a reload helps. */
+  const outdated = useRef(false)
   const out = useRef(onSignedOut)
   out.current = onSignedOut
 
@@ -215,6 +245,7 @@ export const useAccountState = (user: Account, onSignedOut: () => void) => {
     try {
       const r = await api<{ rev: number }>('sync', body, leaving ? SYNC_KEEPALIVE_MAX : false)
       clearSent()
+      outdated.current = false
       if (dirty) { write(k.rev, String(r.rev)); if (latest.current === sent) write(k.dirty, null) }
       setStatus('saved')
       ok = true
@@ -228,7 +259,7 @@ export const useAccountState = (user: Account, onSignedOut: () => void) => {
         adopt(theirs ? mergeStates(latest.current, theirs) : latest.current, Number(err.body.rev), true)
         ok = true
         again = 50
-      } else { setStatus(trouble(err)); again = err.status === 0 || err.status >= 429 ? 20_000 : 120_000 }
+      } else { outdated.current = err.status === 426; setStatus(trouble(err)); again = err.status === 0 || err.status >= 429 ? 20_000 : 120_000 }
     } finally { busy.current = false }
     if (again !== null) timer.current = setTimeout(() => void flush(), again)
     return ok
@@ -241,7 +272,7 @@ export const useAccountState = (user: Account, onSignedOut: () => void) => {
     if (next === latest.current) return
     latest.current = next
     write(k.state, JSON.stringify(next)); write(k.dirty, '1')
-    set(next); setStatus((s) => (s === 'offline' || s === 'failed' ? s : 'saving')); soon(1200)
+    set(next); setStatus((s) => (s === 'saved' ? 'saving' : s)); soon(1200)
   }, [k.state, k.dirty, soon])
 
   const track = useCallback<Track>((type, data = {}) => {
@@ -262,7 +293,8 @@ export const useAccountState = (user: Account, onSignedOut: () => void) => {
       /* Without a saved copy the number says nothing about what is on screen. */
       const mine = read(k.state) === null ? -1 : Number(read(k.rev) ?? 0)
       const theirs = parseState(r.state)
-      if (r.rev !== mine && theirs) {
+      /* A slow reply can be from before the last save. Then it is older than what is on screen. */
+      if (r.rev > mine && theirs) {
         if (read(k.dirty)) adopt(mergeStates(latest.current, theirs), r.rev, true)
         else adopt(theirs, r.rev, false)
       }
@@ -301,13 +333,15 @@ export const useAccountState = (user: Account, onSignedOut: () => void) => {
     }
   }, [flush, k.dirty, k.events, k.state, persistQueue, pull, soon, user.id])
 
-  /** Sends everything now. Used before logging out. */
-  const finish = useCallback(async () => {
+  /** Sends everything now. Used before logging out. Says what is in the way when it does not work. */
+  const finish = useCallback(async (): Promise<'saved' | 'offline' | 'old'> => {
     persistQueue()
+    /* A page that is still open from before an update keeps its work under other names. Logging out here would delete it. */
+    if (olderWork(user.id)) { takeOver(user.id); latest.current = saved(k.state); set(latest.current) }
     await drainSync(() => busy.current, () => (read(k.dirty) ? 1 : 0) + readQueue(k.events).length, () => flush())
     clearTimeout(timer.current)
-    return !read(k.dirty)
-  }, [flush, k.dirty, k.events, persistQueue])
+    return !read(k.dirty) ? 'saved' : outdated.current ? 'old' : 'offline'
+  }, [flush, k.dirty, k.events, k.state, persistQueue, user.id])
 
   /** Clears the activity log on the server and drops any unsent local log entries for this user. */
   const clearLog = useCallback(async () => {

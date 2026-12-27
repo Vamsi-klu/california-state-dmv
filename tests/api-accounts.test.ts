@@ -5,22 +5,27 @@ import { setDb } from '../server/db'
 import { checkPassword, hashPassword, needsRehash, passwordProblem, usernameProblem } from '../server/security'
 import { Browser, HOST, PASS, db, ev, join, name } from './api-helpers'
 
+/** Hashes of PASS: from the first live accounts, which is stronger than today's, and a weak one. */
+const STRONGER = 'scrypt$65536$8$2$bGVnYWN5U2FsdFNpeHRuIQ$5zVJm_XDndMREss8-hZjopXopHtnzEZOzdlX2--ToPg'
+const WEAK = 'scrypt$16384$8$1$d2Vha1NhbHRTaXh0ZWVuIQ$6S41VRSh5JmnbP2Gd73zoNMeNMyBfcRx1uYisILrOyQ'
+
 describe('passwords', () => {
   it('stores salted hashes that only match the right password', async () => {
     const [a, b] = await Promise.all([hashPassword(PASS), hashPassword(PASS)])
     expect(a).not.toBe(b)
     expect(a).not.toContain('orange')
-    expect(a).toMatch(/^scrypt\$16384\$8\$1\$/)
+    expect(a).toMatch(/^scrypt\$65536\$8\$1\$/)
     expect(needsRehash(a)).toBe(false)
     expect(await checkPassword(PASS, a)).toBe(true)
     expect(await checkPassword(PASS + ' ', a)).toBe(false)
   })
-  it('still verifies existing scrypt p=2 password hashes from live accounts and flags them for rehash', async () => {
-    const legacy = 'scrypt$65536$8$2$bGVnYWN5U2FsdFNpeHRuIQ$5zVJm_XDndMREss8-hZjopXopHtnzEZOzdlX2--ToPg'
-    expect(needsRehash(legacy)).toBe(true)
-    expect(needsRehash('scrypt$65536$8$1$05gDLuT66FAF0BeqmdJMng$aiLn-ZZjlK2lkY1i5o3AqUhaRENOnfOzxm697qNdqVY')).toBe(true)
-    expect(await checkPassword(PASS, legacy)).toBe(true)
-    expect(await checkPassword('wrong password here', legacy)).toBe(false)
+  it('still accepts hashes with other settings, and replaces only the weaker ones', async () => {
+    for (const [hash, replace] of [[STRONGER, false], [WEAK, true]] as const) {
+      expect(needsRehash(hash)).toBe(replace)
+      expect(await checkPassword(PASS, hash)).toBe(true)
+      expect(await checkPassword('wrong password here', hash)).toBe(false)
+    }
+    for (const odd of ['', 'md5$1$2$3$4$5', 'scrypt$x$8$1$a$b']) expect(needsRehash(odd), odd).toBe(true)
   })
   it('turns down weak passwords and odd usernames', () => {
     for (const p of ['short', 'password123', 'Password1234!', 'aaaaaaaaaaaa', '1234567890', 'sam-sam-sam-99']) expect(passwordProblem(p, 'sam'), p).toBeTruthy()
@@ -136,19 +141,18 @@ describe('accounts', () => {
     for (const t of ['events', 'sessions']) expect((await db.query(`select 1 from ${t} where user_id = $1`, [id])).rows).toEqual([])
     expect((await new Browser().post('login', { username, password: PASS })).status).toBe(401)
   })
-  it('transparently upgrades legacy scrypt p=2 hashes in the background on login', async () => {
-    const legacy = 'scrypt$65536$8$2$bGVnYWN5U2FsdFNpeHRuIQ$5zVJm_XDndMREss8-hZjopXopHtnzEZOzdlX2--ToPg'
-    const { username, id } = await join()
-    await db.query('update users set password_hash = $2 where id = $1', [id, legacy])
-    const b = new Browser()
-    const r = await b.post('login', { username, password: PASS })
-    expect(r.status).toBe(200)
-    expect(r.json.bankVersion).toBe(BANK.version)
-    await vi.waitFor(async () => {
-      const { rows } = await db.query<{ password_hash: string }>('select password_hash from users where id = $1', [id])
-      expect(rows[0].password_hash).toMatch(/^scrypt\$16384\$8\$1\$/)
-    }, { timeout: 5_000 })
-    expect((await new Browser().post('login', { username, password: PASS })).status).toBe(200)
+  it('replaces a weak password hash in the background on login, and leaves a stronger one alone', async () => {
+    const [weak, strong] = await Promise.all([join(), join()]), hashOf = async (id: string) => (await db.query<{ password_hash: string }>('select password_hash from users where id = $1', [id])).rows[0].password_hash
+    await db.query('update users set password_hash = $2 where id = $1', [strong.id, STRONGER])
+    await db.query('update users set password_hash = $2 where id = $1', [weak.id, WEAK])
+    for (const { username } of [strong, weak]) {
+      const r = await new Browser().post('login', { username, password: PASS })
+      expect(r.status).toBe(200)
+      expect(r.json.bankVersion).toBe(BANK.version)
+    }
+    await vi.waitFor(async () => expect(await hashOf(weak.id)).toMatch(/^scrypt\$65536\$8\$1\$/), { timeout: 10_000 })
+    expect(await hashOf(strong.id)).toBe(STRONGER)
+    for (const { username } of [strong, weak]) expect((await new Browser().post('login', { username, password: PASS })).status).toBe(200)
   })
   it('returns bankVersion on signup and login, and completes login in 3 SQL round-trips', async () => {
     const u = name()

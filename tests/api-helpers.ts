@@ -8,6 +8,7 @@ import { setDb } from '../server/db'
 import type { Db } from '../server/db'
 import { memoryDb } from '../server/local'
 import { seedBank } from '../server/seed'
+import { APP } from '../src/lib/version'
 
 /* Runs on an in-memory Postgres. Set TEST_DATABASE_URL to run the same tests on a real server. */
 export let db: Db
@@ -31,7 +32,7 @@ export class Browser {
   async send(method: string, path: string, body?: unknown, headers: Record<string, string> = {}) {
     const res = await handle(new Request(`https://${HOST}/api/${path}`, {
       method, body: body === undefined ? undefined : JSON.stringify(body),
-      headers: { host: HOST, 'x-real-ip': this.ip, ...(method === 'POST' ? { origin: `https://${HOST}`, 'content-type': 'application/json' } : {}), ...(this.cookie ? { cookie: this.cookie } : {}), ...headers },
+      headers: { host: HOST, 'x-real-ip': this.ip, 'x-app': String(APP), ...(method === 'POST' ? { origin: `https://${HOST}`, 'content-type': 'application/json' } : {}), ...(this.cookie ? { cookie: this.cookie } : {}), ...headers },
     }))
     const set = res.headers.get('set-cookie')
     if (set) this.cookie = /Max-Age=0/.test(set) ? '' : set.split(';')[0]
@@ -39,7 +40,7 @@ export class Browser {
     return { status: res.status, set, headers: res.headers, text, json: res.headers.get('content-type')?.includes('json') ? JSON.parse(text) : undefined }
   }
   post(path: string, body: unknown = {}, headers?: Record<string, string>) { return this.send('POST', path, body, headers) }
-  get(path: string) { return this.send('GET', path) }
+  get(path: string, headers?: Record<string, string>) { return this.send('GET', path, undefined, headers) }
 }
 export const PASS = 'orange tractor seventeen'
 export const name = () => `u${randomUUID().slice(0, 12)}`

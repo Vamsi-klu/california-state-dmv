@@ -179,7 +179,7 @@ const EDGE: Record<ShapeId, string> = {
 }
 /** A sign outline with nothing on it. One color for all, so the color gives nothing away. */
 export const Shape = ({ id }: { id: ShapeId }) => (
-  <svg viewBox="0 0 200 200" role="img" aria-label={SHAPE_LOOK[id]} className="art art-sign">
-    {id === 'circle' ? <circle cx="100" cy="100" r="86" fill="#343b3f" /> : <polygon points={EDGE[id]} fill="#343b3f" stroke="#343b3f" strokeWidth="8" strokeLinejoin="round" />}
+  <svg viewBox="0 0 200 200" role="img" aria-label={SHAPE_LOOK[id]} className="art art-sign art-shape">
+    {id === 'circle' ? <circle cx="100" cy="100" r="86" /> : <polygon points={EDGE[id]} strokeWidth="8" strokeLinejoin="round" />}
   </svg>
 )

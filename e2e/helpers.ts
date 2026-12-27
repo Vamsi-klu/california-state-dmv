@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import type { Page } from '@playwright/test'
+import type { ConsoleMessage, Page } from '@playwright/test'
 import { expect, test } from '@playwright/test'
 import { BANK } from '../bank/index.ts'
 import { QUESTION } from '../src/data'
@@ -7,6 +7,7 @@ import type { Question } from '../src/data'
 import { indexBank } from '../src/lib/bank'
 import { choicesFor, visualText } from '../src/lib/engine'
 import type { State } from '../src/lib/engine'
+import { APP } from '../src/lib/version'
 
 /** The questions from the 20 practice tests. */
 export const bank = indexBank(BANK)
@@ -75,5 +76,10 @@ export const signIn = async (page: Page, state?: object) => {
   return username
 }
 /** Progress as this browser has it now. */
-export const saved = (page: Page): Promise<State> => page.evaluate(() => { const { id } = JSON.parse(localStorage.getItem('trip:who')!); return JSON.parse(localStorage.getItem(`trip:${id}:state`)!) })
-export const problems = (page: Page) => { const l: string[] = []; page.on('pageerror', (e) => l.push(e.message)); page.on('console', (m) => { if (m.type() === 'error') l.push(m.text()) }); return l }
+export const saved = (page: Page): Promise<State> => page.evaluate((app) => { const { id } = JSON.parse(localStorage.getItem('trip:who')!); return JSON.parse(localStorage.getItem(`trip:${id}:state:${app}`)!) }, APP)
+/**
+ * What the browser complains about. Two saves can cross around a reload. Then the server answers 409 and the app puts both together,
+ * see "two saves that cross, as around a reload, are put together". The browser notes that as an error, but it is none.
+ */
+const crossed = (m: ConsoleMessage) => m.text().includes('409 (Conflict)') && m.location().url.endsWith('/api/sync')
+export const problems = (page: Page) => { const l: string[] = []; page.on('pageerror', (e) => l.push(e.message)); page.on('console', (m) => { if (m.type() === 'error' && !crossed(m)) l.push(m.text()) }); return l }

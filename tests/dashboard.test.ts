@@ -199,7 +199,7 @@ describe('how well the models know the learner', () => {
 
 /* Required, so a new field in Signal is a type error here until the dashboard can show it. */
 const full: Required<Omit<Signal, 'under'>> = {
-  visit: '12345678-0000-4000-8000-000000000000', edit: 1, shown: 90, seq: 7, epoch: 1, at: '2026-12-22T18:00:00.000Z', about: 'stop-line', q: 'stop-line.1', kind: 'mc', topic: 'rules', where: 'drive', ok: false, given: 'Go', chars: 90, hard: true, taught: true, guessed: true,
+  visit: '12345678-0000-4000-8000-000000000000', edit: 1, shown: 90, card: ['a-open'], seq: 7, epoch: 1, at: '2026-12-22T18:00:00.000Z', about: 'stop-line', q: 'stop-line.1', kind: 'mc', topic: 'rules', where: 'drive', ok: false, given: 'Go', chars: 90, hard: true, taught: true, guessed: true,
   ms: 4200, first: 1500, switches: 2, looks: 3, away: 8000, idle: 2000, scrolls: 1, input: 'touch', dwell: 6000, replays: 1, handbook: 1, screen: 'phone', hour: 10.5, weekday: 2, pos: 4, gap: 7200,
   p: 0.7, pMemory: 0.6, pSkill: 0.7, pRegression: 0.8, pNetwork: 0.75, before: 0.5, known: 0.3, after: 0.8, pace: -1.5, gain: 0.012, move: 'repair', trial: true, reward: 0.4, values: [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, -0.001], trace: [[1500, 'look 1'], [3000, 'change'], [4200, 'press 1']],
 }

@@ -239,6 +239,24 @@ for (const theme of ['light', 'dark'] as const) {
       expect(await page.evaluate(faint), h || 'home').toEqual([])
     }
   })
+  test(`a revision card is easy to read in the ${theme} theme, and fits a small phone`, async ({ page }) => {
+    await calm(page)
+    await page.setViewportSize({ width: 320, height: 640 })
+    await signIn(page, { ...busy(), session: { kind: 'review', day: 8, rules: RULES.slice(8, 16).map((r) => r.id), items: [], learned: 0, answers: {}, given: {}, idx: 0, leg: 4 } })
+    await page.goto('/#/quiz')
+    await expect(page.locator('.recap > li')).toHaveCount(4)
+    expect(await page.evaluate(faint), 'names').toEqual([])
+    /* The way on is in reach without scrolling, before and after the rules are shown. */
+    const reach = () => page.locator('.review .go').evaluate((b) => { const { top, bottom } = b.getBoundingClientRect(); return top >= 0 && bottom <= innerHeight })
+    expect(await reach(), 'closed').toBe(true)
+    await button(page, 'Show the rules').click()
+    await expect(page.locator('.recap .points')).toHaveCount(4)
+    expect(await reach(), 'open').toBe(true)
+    await page.locator('.not-sure').first().click()
+    await expect(page.locator('.recap > li').first()).toHaveClass('marked')
+    expect(await page.evaluate(faint), 'rules').toEqual([])
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0)
+  })
   test(`login, settings and answers are easy to read in the ${theme} theme`, async ({ page }) => {
     await calm(page)
     await page.goto('/')

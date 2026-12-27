@@ -153,10 +153,12 @@ export class Learner {
     this.upset = this.upset * 0.78 + (ok ? 0 : this.temper); this.bored = this.bored * 0.85 + (ok && there && !near && this.fade(i, at) > 0.97 && !taught ? 0.35 : 0)
     return { ok, ms: Math.round(ms), switches: !there && r() < 0.2 ? 1 : 0, dwell: silent ? 0 : Math.round(dwell), guessed: ok && !silent && !taught && r() < (there && !rapid ? 0.01 : this.world.honest) }
   }
-  /** Reads a rule card, which covers all of these. What comes to mind gets stronger, and the rest is taught. */
-  read(units: number[], at: number) {
+  /** Reads a rule card, which covers all of these. What comes to mind gets stronger, and the rest is taught. Says whether all of it came to mind. */
+  read(units: number[], at: number): boolean {
     if (!this.met) this.sit(at)
-    for (const i of units) if (this.recalls(i, at)) this.strengthen(i, at); else this.teach(i, at, 1 - 0.35 * this.tired(at))
+    let all = true
+    for (const i of units) if (this.recalls(i, at)) this.strengthen(i, at); else { all = false; this.teach(i, at, 1 - 0.35 * this.tired(at)) }
+    return all
   }
   private strengthen(i: number, at: number) { this.memory[i] = this.stronger(this.memory[i]!, this.gone(i, at)); this.at[i] = at }
   private recalls(i: number, at: number) { return this.known[i] && this.r() < this.fade(i, at) }

@@ -1,22 +1,28 @@
-import { illegal, legal, mc, order, rule, sign, signal } from './author'
+import { illegal, legal, mc, order, pick, R, road, rule, S, shape, sign, signal } from './author'
 
 const T = 'signs' as const
 
 export const signs = [
   rule('s-stop', T, 35, 'Where to stop',
     [
-      'Make a **full stop** at the limit line',
+      '**Red with eight sides**: always a stop sign',
+      'Make a **full stop** at the limit line, a **wide white line** across your lane',
       'No limit line? Stop **before the crosswalk**',
       'Neither one? Stop **before the intersection**',
+      'Check **every direction**. View blocked? Move forward slowly until you can see',
     ],
     'Line, crosswalk, corner. Stop at the first one you meet.',
     [
       mc('There is a stop sign, but no limit line and no crosswalk. Where do you stop?', 'Before entering the intersection', 'Level with the car on your left', 'With your front wheels just inside the intersection', sign('stop')),
       order('Which stopping point do you look for first? Put them in order.', ['Limit line', 'Crosswalk', 'Edge of the intersection'], { why: 'Stop at the limit line. No line? Before the crosswalk. No crosswalk? Before the intersection.' }),
       illegal('At a stop sign you slow to walking speed, see nobody, and keep rolling.', { ...sign('stop'), why: 'A stop sign means a full stop, even when nobody is around.' }),
+      pick('You see a sign from the back, so you cannot read it. Which shape means stop?', S('octagon'), S('triangle'), S('diamond'), S('pentagon')),
+      mc('You have made your full stop at this sign. What do you check before you go?', 'Traffic in every direction', 'Only the side you turn toward', 'Only the cars behind you', sign('stop')),
     ], sign('stop')),
   rule('s-yield', T, 35, 'The yield sign',
     [
+      'A **red and white triangle** that points down',
+      'Often stands where a **small road joins a bigger one**',
       '**Slow down** and be ready to stop',
       'Let vehicles, bicyclists and pedestrians pass first',
       'Then go',
@@ -25,10 +31,12 @@ export const signs = [
     [
       mc('What does this sign tell you to do?', 'Slow down and be ready to stop for others', 'Stop fully every time, then go', 'Speed up and merge ahead of traffic', sign('yield')),
       legal('You reach a yield sign and nobody is coming. You slow down, look, and drive on without stopping.', { ...sign('yield'), why: 'Yield asks you to be ready to stop. If nobody is there to let through, you may go.' }),
+      pick('Snow covers a sign, so you see only its shape. Which one means yield?', S('triangle'), S('pennant'), S('octagon'), S('diamond')),
+      mc('Where do you often find this sign?', 'Where a small road joins a bigger one', 'Where a no-passing zone begins', 'Where two lanes go the same way', sign('yield')),
     ], sign('yield')),
   rule('s-wrongway', T, 38, 'Going the wrong way',
     [
-      '**DO NOT ENTER** or **WRONG WAY**: you are heading into oncoming traffic',
+      '**DO NOT ENTER** (white bar in a red circle) or **WRONG WAY**: you are heading into oncoming traffic',
       'When it is safe, **back out or turn around**',
       'At night, reflectors that shine **red** mean you are going the wrong way',
     ],
@@ -43,11 +51,15 @@ export const signs = [
       '**Round yellow sign** or **X-shaped sign**: a railroad crossing',
       'Look, listen, slow down and prepare to stop',
       'Let any train pass first',
+      '**3 TRACKS**: you cross three tracks, and a train can come on any of them',
+      '**Blue and white sign**: who to call in an emergency, such as a car stuck on the tracks',
     ],
     'X marks the tracks.',
     [
       mc('You see this sign ahead. What should you do?', 'Look, listen, slow down and prepare to stop', 'Speed up to clear the tracks quickly', 'Sound your horn and keep your speed', sign('rrAdvance')),
       mc('What does this X-shaped sign mark?', 'A railroad crossing', 'A four-way intersection', 'A closed road', sign('crossbuck')),
+      mc('A sign at a railroad crossing says 3 TRACKS. What does it tell you?', 'How many tracks you have to cross', 'How many trains pass here each hour', 'Which track the next train will use'),
+      mc('Your car is stuck on the tracks and no train is coming. You get out. Which sign has the number to call?', 'The blue and white sign at the crossing', 'The round yellow sign before the crossing', 'The white X-shaped sign at the tracks'),
     ], sign('rrAdvance')),
   rule('s-school', T, 38, 'The five-sided sign',
     [
@@ -64,11 +76,13 @@ export const signs = [
     [
       '**Diamond**: warns you about road conditions and dangers ahead',
       '**White rectangle**: gives a rule you must obey',
+      '**Diamond on a truck**: its load may be dangerous, such as gas or explosives',
     ],
     'Diamond means danger. Rectangle means rule.',
     [
       mc('What is a yellow diamond-shaped sign for?', 'Warning you about what is ahead', 'Telling you a law to obey', 'Showing the way to a city', sign('diamond')),
       mc('A white rectangular sign usually gives you:', 'An important rule you must obey', 'A warning about the road ahead', 'Directions to nearby services', sign('rectangle')),
+      mc('The truck ahead has a diamond-shaped sign on its back. What does it tell you?', 'Its load may be dangerous', 'It is a slow-moving vehicle', 'You are not allowed to pass it', { why: 'A slow-moving vehicle has an orange and red triangle instead.' }),
     ], sign('diamond')),
   rule('s-circle', T, 38, 'Red circle, red line',
     [
@@ -82,10 +96,10 @@ export const signs = [
     ], sign('noUturn')),
   rule('s-lanesigns', T, 37, 'Merging and ending lanes',
     [
-      'These signs warn you that the **lanes are about to change**',
       '**Merge**: traffic is coming in',
       '**Added lane**: a new lane starts',
       '**Lane ends**: your road loses a lane',
+      '**THRU TRAFFIC MERGE LEFT**: going straight on? Move left, because a lane ahead is closed',
       'Adjust early and leave space',
     ],
     'Read the lines like a map of your lane. If a line bends in, somebody is moving over.',
@@ -97,7 +111,7 @@ export const signs = [
   rule('s-roadsigns', T, 37, 'Road shape signs',
     [
       'These signs warn you about **the road itself**',
-      '**Slippery** when wet',
+      '**Slippery** when wet: slow down, no sudden turns or stops',
       '**Winding** road',
       '**Two-way** traffic',
       '**Divided highway** starting',
@@ -145,18 +159,21 @@ export const signs = [
   rule('s-yellow', T, 33, 'Yellow lights',
     [
       '**Solid yellow**: the light is about to turn red. Stop if you can do so safely',
+      'Cannot stop safely? **Cross with care**',
       '**Flashing yellow**: slow down and be alert. You do not need to stop',
     ],
     'Solid yellow: stop if safe. Flashing yellow: slow, not stop.',
     [
       mc('What does a flashing yellow light mean?', 'Slow down and be alert, no stop needed', 'Stop, then go when it is safe', 'The signal is broken', signal('flashYellow')),
       mc('The light ahead turns solid yellow. What should you do?', 'Stop, if you can do so safely', 'Speed up to beat the red', 'Brake hard, whatever is behind you', signal('yellow')),
+      legal('The light turns yellow when you are almost at the line. A hard stop is not safe, so you cross with care.', { ...signal('yellow'), why: 'Yellow means stop, but only when that is safe. A hard stop can get you hit from behind.' }),
     ], signal('flashYellow')),
   rule('s-yellowarrow', T, 34, 'Flashing yellow arrow',
     [
       'You may turn, but your turn is **not protected**',
       '**Yield** to oncoming traffic first',
       'Only a **green arrow** gives you a protected turn',
+      '**Solid** yellow arrow: your protected turn is **ending**',
     ],
     'Green arrow: they stop. Flashing yellow arrow: you wait for them.',
     [
@@ -167,6 +184,7 @@ export const signs = [
     [
       'Light is out? Stop as if there were **stop signs in every direction**',
       'Then go carefully when it is safe',
+      'Someone stops at the same time? The one on your **right** goes first',
     ],
     'Dead light, four-way stop.',
     [
@@ -185,4 +203,124 @@ export const signs = [
       mc('Your light turns green while someone is still in the crosswalk. What do you do?', 'Let them finish crossing', 'Go, because you have the green', 'Tap your horn so they hurry', signal('green')),
       illegal('The light is green, so you enter the intersection and get stuck there when it turns red.', signal('green')),
     ], signal('green')),
+  rule('s-colors', T, 36, 'What sign colors mean',
+    [
+      '**Yellow**: a warning. Obey every warning sign, any shape, any color',
+      '**Orange**: a road work warning. Watch for workers, equipment and closed lanes',
+      '**White**: a rule you must obey',
+      '**Green**: directions, distances and places',
+      '**Blue**: services such as gas, food and rest areas. **H** means hospital',
+    ],
+    'Yellow warns. Orange works. White rules. Green guides. Blue serves.',
+    [
+      pick('Which sign gives you a rule, not a warning?', R('straight-or-left'), R('curve'), R('big-arrow'), R('winding')),
+      illegal('A warning sign is not yellow and not a diamond, so you ignore it.', { why: 'You must obey every warning sign, whatever its shape or color.' }),
+      mc('You see this sign on a long trip. What is close by?', 'A hospital', 'A hotel', 'A highway ramp', road('hospital')),
+      mc('What else can a sign in this color tell you?', 'How far it is to the airport', 'Where the nearest gas station is', 'How fast you may drive', { ...road('guide'), why: 'Green guides you. Gas stations are on blue signs, and speed limits are on white ones.' }),
+    ], road('workers')),
+  rule('s-ahead', T, 37, 'Something is coming up',
+    [
+      'Small **stop sign** in a yellow diamond: a stop sign is coming up',
+      'Small **yield sign** in a yellow diamond: a yield sign is coming up',
+      '**Traffic light** in a yellow diamond: a light is coming up, maybe a red one',
+      'Orange sign, person with a **paddle**: a **flagger** is ahead. Be ready to slow down or stop',
+      'Slow down and get ready, but do **not stop at the yellow sign** itself',
+    ],
+    'Yellow says soon. Red says now.',
+    [
+      pick('A stop sign is still out of sight. Which sign warns you about it?', R('stop-ahead'), R('stop'), R('yield-ahead'), R('signal-ahead')),
+      mc('What do you do when you pass this sign?', 'Get ready to stop farther on', 'Stop beside it, then drive on', 'Keep your speed and look around', road('stop-ahead')),
+      legal('You slow down at this sign but do not stop beside it.', { ...road('yield-ahead'), why: 'It only tells you that a yield sign is coming up. You yield there, not here.' }),
+      mc('You cannot see around the curve ahead, but this sign is posted. What is coming?', 'A traffic light, maybe a red one', 'A railroad crossing with red lights', 'A work zone with closed lanes', road('signal-ahead')),
+    ], road('stop-ahead')),
+  rule('s-bends', T, 37, 'Curves and turns',
+    [
+      '**Rounded arrow**: the road curves that way',
+      'Arrow with a **square corner**: a sharp turn',
+      'Arrow that bends, then **bends back**: two curves in a row',
+      '**One big arrow** on a yellow rectangle: the road turns sharply that way',
+      'Slow down **before** the curve and stay slow through it',
+    ],
+    'Round means curve. Square means corner. Both mean slow.',
+    [
+      pick('Which sign means the road makes a sharp turn?', R('sharp-turn'), R('curve'), R('double-curve'), R('side-road')),
+      mc('What comes after this sign?', 'Two curves in a row', 'One long, wide curve', 'A road from the side', road('double-curve')),
+      mc('What kind of message does this sign give?', 'A warning: the road turns sharply', 'A rule: drive only this way', 'A direction: the exit is this way', { ...road('big-arrow'), why: 'Yellow warns. A ONE WAY sign is black and white, and directions are on green signs.' }),
+      mc('You drive 55 mph and see this sign. What should you do?', 'Slow down before the curve', 'Move to the right lane', 'Signal, then turn right', road('curve')),
+    ], road('sharp-turn')),
+  rule('s-crossings', T, 37, 'Who or what crosses ahead',
+    [
+      '**Plus shape**: another road crosses yours',
+      '**Line from one side**: a side road joins yours. Also called a T intersection',
+      '**Walking person**: people cross ahead. Slow down and be ready to stop',
+      '**Arrows in a circle**: a roundabout. Slow down and be ready to yield',
+      '**Animal or bicycle**: watch for them on or near the road',
+    ],
+    'Plus, they cross. Side line, they join. Circle, they go first.',
+    [
+      pick('Cars may come from your left and from your right. Which sign says so?', R('cross-road'), R('side-road'), R('merge'), R('two-way')),
+      mc('Where may cars pull out after this sign?', 'From a road on your right', 'From both sides of the road', 'From a ramp on your left', road('side-road')),
+      legal('You pass this sign and nobody is near the road. You slow down but do not stop.', { ...road('pedestrian'), why: 'The sign warns you that people may cross. You stop if someone is crossing.' }),
+      mc('A yellow sign shows a deer. What does it tell you?', 'Animals may be on or near the road', 'Hunting is allowed in this area', 'A park with animals is ahead'),
+    ], road('cross-road')),
+  rule('s-hill', T, 60, 'Hills, dips and the end of the divider',
+    [
+      '**Truck on a slope**: a steep downhill is ahead',
+      'Slow down and shift to a **low gear** before you go down',
+      '**DIP**: a low spot in the road. Slow down',
+      'Two arrows with a **block at the bottom**: the divided highway ends. At the top: it begins',
+      'After a divided highway ends, **nothing separates you** from oncoming traffic',
+    ],
+    'Truck down, gear down. Block down, divider done.',
+    [
+      mc('You drive a small car and see this sign. What does it mean for you?', 'Slow down and use a low gear', 'Nothing, it is only for trucks', 'Make room for trucks that enter', road('hill')),
+      pick('Which sign means that the divider between you and oncoming traffic is about to end?', R('divided-ends'), R('divided'), R('lane-ends'), R('double-curve')),
+      mc('What does this sign warn you about?', 'A low spot in the road', 'A speed bump in the road', 'A long, steep downhill', road('dip')),
+      mc('What is the truck on this sign telling you?', 'The road ahead goes steeply down', 'Trucks must use the right lane', 'A place to weigh trucks is ahead', road('hill')),
+    ], road('hill')),
+  rule('s-onlysigns', T, 36, 'Signs that tell your lane where to go',
+    [
+      'Arrow with **ONLY**: you must go where it points, even if it is a U-turn',
+      'Arrow that points **two ways**: you may choose either one',
+      'Arrows **painted on your lane** are orders too',
+      '**ONE WAY**: drive only the way the arrow points',
+      '**KEEP RIGHT**: stay to the right of the island or divider',
+    ],
+    'One arrowhead, no choice. Two arrowheads, your choice.',
+    [
+      mc('You are in the far left lane. What does this sign let you do?', 'Only turn left', 'Only go straight', 'Turn left or go straight', road('left-only')),
+      pick('Which sign lets you choose between two moves?', R('straight-or-left'), R('u-turn-only'), R('one-way'), R('big-arrow')),
+      illegal('You pull out of a parking lot and turn left onto a street with this sign.', { ...road('one-way'), why: 'The arrow points right, so all traffic on this street goes right.' }),
+      mc('A KEEP RIGHT sign with an arrow stands in front of an island. What do you do?', 'Pass the island on its right side', 'Turn right at the next corner', 'Move to the lane for slow traffic'),
+    ], road('left-only')),
+  rule('s-nosigns', T, 36, 'Signs that say no, or not yet',
+    [
+      '**Crossed-out right arrow**: no right turn, even on a green light',
+      '**NO TURN ON RED**: wait for green, even after a full stop',
+      '**LEFT TURN YIELD ON GREEN**: on green you may turn, but oncoming traffic goes first',
+      '**DO NOT PASS**: stay behind the vehicle ahead',
+      '**Yellow pennant**, a triangle on its side: a no-passing zone',
+    ],
+    'Triangle on its side? Stay on your side.',
+    [
+      illegal('Your light is green and nobody is crossing. You turn right here.', { ...road('no-right'), why: 'The sign bans the right turn, whatever the light shows.' }),
+      mc('This sign hangs next to a traffic light. When may you turn right?', 'Only on a green light', 'On red, after a full stop', 'Never, whatever the light shows', { ...road('no-turn-on-red'), why: 'The sign takes away the turn on red. The turn on green stays.' }),
+      pick('You may not pass on this road. Which sign shape tells you so?', S('pennant'), S('triangle'), S('diamond'), S('octagon')),
+      mc('You turn left at this sign on a green light. Who goes first?', 'Oncoming traffic', 'You, since you have the green', 'The first one to arrive', road('left-yield-green')),
+    ], shape('pennant')),
+  rule('s-arrows', T, 34, 'Green and yellow arrows',
+    [
+      '**Green arrow**: your turn is protected. Oncoming traffic has a red light',
+      'Go only **where it points**, even if the round light is red. Left arrow: also a **U-turn**, if no sign forbids it',
+      'Let anyone still **in the intersection** finish first',
+      '**Solid yellow arrow**: your protected turn is ending. Stop if you can do so safely',
+      'Cannot stop safely, or already in the intersection? **Finish with care**',
+    ],
+    'Green arrow: your turn. Yellow arrow: almost over. Flashing arrow: after you.',
+    [
+      mc('What does this signal let you do?', 'Turn left while oncoming traffic must stop', 'Turn left after oncoming traffic has passed', 'Turn left or go straight when it is clear', signal('greenArrow')),
+      legal('You are in the left turn lane. This arrow comes on while the round light next to it is still red. The way is clear and you turn left.', { ...signal('greenArrow'), why: 'The arrow is for your turn. It counts even while the round light is red.' }),
+      mc('Your turn arrow is yellow and does not flash. What does it tell you?', 'Your protected turn is ending', 'Let oncoming cars pass, then turn', 'A green arrow is about to come', { why: 'It is the flashing yellow arrow that lets you turn after oncoming cars.' }),
+      mc('Your turn arrow changes to solid yellow and you are still far from the intersection. What do you do?', 'Stop, because you can do so safely', 'Speed up to turn before it is red', 'Go on, but let oncoming cars pass first', { why: 'Your protected turn is ending. Turning after oncoming cars is for the flashing yellow arrow.' }),
+    ], signal('greenArrow')),
 ]

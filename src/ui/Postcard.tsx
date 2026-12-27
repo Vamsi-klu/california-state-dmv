@@ -1,8 +1,8 @@
 import { useId } from 'react'
 import type { ReactNode } from 'react'
-import type { DayNo } from '../lib/engine'
+import type { StopId } from '../lib/engine'
 
-/* Seven stops, drawn as layered landscapes. viewBox is 800x500, and the lower 90 is always road. */
+/* Eight stops, drawn as layered landscapes. viewBox is 800x500, and the lower 90 is always road. */
 
 const Pine = ({ x, y, s = 1, c }: { x: number; y: number; s?: number; c: string }) => (
   <path transform={`translate(${x} ${y}) scale(${s})`} fill={c} d="M0-90 16-56H8L24-28H12L32 4H5V16H-5V4H-32L-12-28H-24L-8-56H-16Z" />
@@ -35,7 +35,7 @@ const lin = (id: string, stops: [string, string][]) => (
   <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">{stops.map(([o, c]) => <stop key={o} offset={o} stopColor={c} />)}</linearGradient>
 )
 
-const ART: Record<DayNo, (id: string) => ReactNode> = {
+const ART: Record<StopId, (id: string) => ReactNode> = {
   1: (id) => (
     <>
       <defs>{lin(id, [['0', '#0f4b47'], ['.55', '#4fa28d'], ['1', '#d8efc8']])}</defs>
@@ -154,20 +154,48 @@ const ART: Record<DayNo, (id: string) => ReactNode> = {
       <Road edge="#e8cf96" />
     </>
   ),
+  8: (id) => (
+    <>
+      <defs>{lin(id, [['0', '#5a84c2'], ['.5', '#f3b7a6'], ['.8', '#fddfb6'], ['1', '#fff4dc']])}</defs>
+      <rect width="800" height="500" fill={`url(#${id})`} />
+      <circle cx="212" cy="214" r="46" fill="#fff3cf" />
+      <g fill="#fff" opacity=".6"><path d="M44 116c14-22 44-20 56-4 20-12 44-4 48 12H40ZM330 70c12-18 38-16 48-4 16-10 38-2 42 12H326Z" /></g>
+      <path d="M-10 266V214c70-22 130-6 190 18s110 24 160 34Z" fill="#8b8fb3" />
+      <rect y="256" width="800" height="162" fill="#2b7f97" /><path d="M0 286H800M40 314H430M0 344H380M60 376H420" stroke="#5aa9bb" strokeWidth="4" strokeDasharray="66 44" />
+      <path d="M150 272H276M172 290H256" stroke="#ffe2b0" strokeWidth="6" strokeLinecap="round" />
+      <path d="M424 418c8-38 30-58 46-90 14-30 34-58 70-66 46-10 96-2 122 26 26 30 52 48 82 66 30 20 52 40 60 64Z" fill="#9c8d7e" />
+      <path d="M540 262c46-10 96-2 122 26 12 14 24 25 37 35-46 0-72 22-78 95h-72c-2-62-2-108-9-156Z" fill="#bcae9d" />
+      <path d="M470 418c4-34 22-54 34-84M560 300c10 34 4 76 12 118M690 418c2-30 14-50 34-62" fill="none" stroke="#7d7063" strokeWidth="5" strokeLinecap="round" />
+      <path d="M604 268c-4-32-2-60-16-96M596 218c14-16 32-22 52-24M590 200c-16-12-32-16-50-18" fill="none" stroke="#5b3f2d" strokeWidth="12" strokeLinecap="round" />
+      <path d="M464 184c-8-24 16-40 42-34 6-26 44-38 70-22 18-22 64-22 78 2 30-8 56 8 54 30 24 0 36 20 24 34-34 12-72 2-102 8-44 8-112 0-166-18Z" fill="#1c5642" />
+      <path d="M498 162c12-16 36-18 52-8 14-18 48-20 62-4 20-14 48-8 56 8-54 8-118 12-170 4Z" fill="#2f7d5c" />
+      <path d="M392 418c14-20 46-24 64-12s42-2 56 12ZM704 418c16-16 44-18 60-6s30 0 46 6Z" fill="#fff" />
+      <g>
+        <path d="M268 350c6-12 18-16 24-9 0 9-8 15-20 18ZM262 356c10-6 22-6 26 1-4 7-14 9-26 7Z" fill="#54371f" />
+        <path d="M160 352c22-16 82-18 108-4 12 7 11 20-2 26-30 12-82 10-106-2Z" fill="#6d4932" /><path d="M178 352c20-8 54-8 76 0-16 9-58 9-76 0Z" fill="#b48a66" />
+        <circle cx="137" cy="334" r="5" fill="#54371f" /><circle cx="161" cy="334" r="5" fill="#54371f" /><circle cx="149" cy="350" r="21" fill="#7d5539" /><path d="M149 340c12-5 18 4 16 13s-9 14-16 14-14-5-16-14 4-18 16-13Z" fill="#efdcc3" />
+        <circle cx="142" cy="348" r="2.600" fill="#17201d" /><circle cx="156" cy="348" r="2.600" fill="#17201d" /><path d="M144.500 353.500h9c0 3-2 5-4.500 5s-4.500-2-4.500-5Z" fill="#17201d" /><path d="M138 357l-13-2M138 360l-12 3M160 357l13-2M160 360l12 3" stroke="#fff" strokeWidth="1.600" strokeLinecap="round" />
+        <path d="M200 338a14 11 0 0 1 28 0c-6 5-22 5-28 0Z" fill="#ffe3bd" /><path d="M208 330v9M214 328v12M220 330v9" stroke="#e2b98a" strokeWidth="2" /><path d="M196 352c-2-8 2-13 9-14M232 352c2-8-2-13-9-14" fill="none" stroke="#54371f" strokeWidth="8" strokeLinecap="round" />
+        <path d="M108 372c24-10 44 4 70 0s52-10 78-3 40 4 58-4v26H108Z" fill="#2b7f97" /><path d="M108 372c24-10 44 4 70 0s52-10 78-3 40 4 58-4" fill="none" stroke="#bfe3ea" strokeWidth="5" strokeLinecap="round" />
+      </g>
+      <Road edge="#8fa36a" />
+    </>
+  ),
 }
 
-const ALT: Record<DayNo, string> = {
+const ALT: Record<StopId, string> = {
   1: 'Sunlight through giant redwood trees', 2: 'Golden Gate Bridge in the fog', 3: 'Half Dome and pine trees in Yosemite',
   4: 'Bixby Bridge on the Big Sur coast', 5: 'Santa Monica pier at sunset', 6: 'Joshua trees under the stars', 7: 'San Diego bay with sailboats',
+  8: 'A lone cypress on a rock in Monterey, and a sea otter',
 }
 
-export const Postcard = ({ day, className = '' }: { day: DayNo; className?: string }) => {
+export const Postcard = ({ day, className = '' }: { day: StopId; className?: string }) => {
   const uid = useId()
   return <svg viewBox="0 0 800 500" preserveAspectRatio="xMidYMax slice" role="img" aria-label={ALT[day]} className={`postcard ${className}`}>{ART[day](`p${day}-${uid}`)}</svg>
 }
 
 /** The postcard uncovers one tile for every question answered, right or wrong. */
-export const HiddenPostcard = ({ day, shown, of, name }: { day: DayNo; shown: number; of: number; name?: string }) => {
+export const HiddenPostcard = ({ day, shown, of, name }: { day: StopId; shown: number; of: number; name?: string }) => {
   const cols = of === 36 ? 9 : 8
   return (
     <div className="hidden-card" role="img" aria-label={`Postcard, ${shown} of ${of} pieces uncovered`}>

@@ -3,8 +3,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { strictTls } from '../server/db'
 import { matchHeaders } from '../server/local'
 import type { HeaderRule } from '../server/local'
-import { BANK_KEY, api, forgetDevice, keys, names, read, remember, remembered, saved, settle, speakFor, write } from '../src/lib/account'
+import { api, BANK_KEY, forgetDevice, keys, names, read, remember, remembered, saved, settle, speakFor, takeOver, write } from '../src/lib/account'
 import { freshState } from '../src/lib/engine'
+import { APP } from '../src/lib/version'
 
 afterEach(() => { vi.unstubAllGlobals() })
 const answer = (body: string, status: number, type: string) => vi.stubGlobal('fetch', async () => new Response(body, { status, headers: { 'content-type': type } }))
@@ -36,6 +37,12 @@ describe('requests', () => {
     speakFor(null)
     await api('login', {})
     expect(seen).toEqual([undefined, 'someone', 'someone', undefined])
+  })
+  it('say which version of the app asks, so the server can tell a page from before an update', async () => {
+    const seen: (string | undefined)[] = []
+    vi.stubGlobal('fetch', async (_: string, o: RequestInit) => { seen.push((o.headers as Record<string, string>)['x-app']); return new Response('{}', { headers: { 'content-type': 'application/json' } }) })
+    await api('me'); await api('sync', {})
+    expect(seen).toEqual([String(APP), String(APP)])
   })
   it('give up on a server that never answers, and work in browsers without that timer', async () => {
     vi.stubGlobal('fetch', async (_: string, o: RequestInit) => { if (o.signal) throw new DOMException('too slow', 'TimeoutError'); return new Response('{"ok":true}') })
@@ -69,6 +76,51 @@ describe('what this browser remembers', () => {
       expect(remembered()).toEqual(ana)
       forgetDevice(ana.id)
     }
+  })
+  /** What an older version of the app keeps under its own names. */
+  const older = (state: object, more: Record<string, string> = {}) => { for (const [name, v] of Object.entries({ state: JSON.stringify(state), ...more })) write(`trip:${ana.id}:${name}`, v) }
+  const knows = (...rules: string[]) => ({ ...freshState(), concepts: Object.fromEntries(rules.map((id) => [id, { seen: 1, right: 1, streak: 1, lastRight: true, needsLesson: false, studied: true }])) })
+  const known = () => Object.keys(saved(k.state).concepts).sort()
+  it('goes on with the progress from before an update', () => {
+    const m = storage()
+    older(knows('s-stop'), { rev: '7', dirty: '1' })
+    takeOver(ana.id)
+    /* It cannot tell what the server has by now, so that gets combined with it. */
+    expect(known()).toEqual(['s-stop']); expect(read(k.rev)).toBe('0'); expect(read(k.dirty)).toBe('1')
+    expect(Object.keys(m).sort()).toEqual([k.dirty, k.rev, k.state].sort())
+  })
+  it('keeps what only the updated app knows when a page from before is still open', () => {
+    storage()
+    write(k.state, JSON.stringify(knows('s-stop', 'a-flee'))); write(k.rev, '9')
+    /* The old page asked the server, dropped the rule it does not know, and kept the rest under the same number. */
+    older(knows('s-stop'), { rev: '9' })
+    takeOver(ana.id)
+    expect(known()).toEqual(['a-flee', 's-stop']); expect(read(k.rev)).toBe('9'); expect(read(k.dirty)).toBeNull()
+    /* What it could not send is added. */
+    older(knows('s-stop', 'l-hov'), { rev: '9', dirty: '1' })
+    takeOver(ana.id)
+    expect(known()).toEqual(['a-flee', 'l-hov', 's-stop']); expect(read(k.dirty)).toBe('1')
+    expect(read(`trip:${ana.id}:state`)).toBeNull()
+  })
+  it('takes settings from the page that heard from the server last', () => {
+    storage()
+    const goes = (reason: string, ...ids: string[]) => ({ ...knows(...ids), reason })
+    /* The page was left open during the update, and the updated app saved later. */
+    write(k.state, JSON.stringify(goes('Big Basin', 'a-flee'))); write(k.rev, '9')
+    older(goes('Muir Woods', 's-stop'), { rev: '7', dirty: '1' })
+    takeOver(ana.id)
+    expect(saved(k.state).reason).toBe('Big Basin'); expect(known()).toEqual(['a-flee', 's-stop'])
+    /* The update was taken back for a while. Then the older app is the one that saved later. */
+    older(goes('Mount Diablo', 'l-hov'), { rev: '10', dirty: '1' })
+    takeOver(ana.id)
+    expect(saved(k.state).reason).toBe('Mount Diablo'); expect(known()).toEqual(['a-flee', 'l-hov', 's-stop'])
+  })
+  it('adds the unsent work of an older page when someone logs in', () => {
+    storage()
+    older(knows('l-hov'), { rev: '2', dirty: '1' })
+    settle({ user: ana, state: knows('a-flee'), rev: 5 } as never)
+    expect(known()).toEqual(['a-flee', 'l-hov']); expect(read(k.rev)).toBe('5'); expect(read(k.dirty)).toBe('1')
+    forgetDevice(ana.id)
   })
   it('never leaves an older version behind when it runs full', () => {
     const room = { free: true }, m = storage(room)

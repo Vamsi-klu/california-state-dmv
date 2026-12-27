@@ -15,7 +15,7 @@ export interface Point { at: number; n: number; pass: number; low: number; high:
 export interface Mind { course: Course; brain: Brain; coach: Coach; habits: Habits; line: Point[] }
 
 /** Changes with the shape of the models or their trained weights. Then a saved mind no longer fits, and is built again from the saved answers. */
-export const MIND_VERSION = `3-${Q_SIZE}.${X_SIZE}.${HIDDEN}.${S_SIZE}-${WEIGHTS.version}`
+export const MIND_VERSION = `4-${Q_SIZE}.${X_SIZE}.${HIDDEN}.${S_SIZE}-${WEIGHTS.version}`
 
 const starter: Starter | undefined = WEIGHTS.network ? { regression: unpackHalf(WEIGHTS.regression), network: unpackHalf(WEIGHTS.network) } : undefined
 const values = WEIGHTS.values ? unpackHalf(WEIGHTS.values) : undefined

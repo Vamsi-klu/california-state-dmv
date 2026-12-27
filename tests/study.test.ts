@@ -19,7 +19,7 @@ describe('what a study session has shown', () => {
     const seen: string[] = []
     for (let i = 0; i < 24; i++) {
       const ses = s.session!, card = studyCard(ses)
-      expect(shownBefore(ses).map((x) => ('rule' in x ? x.rule : ses.items[x.at]))).toEqual(seen)
+      expect(shownBefore(ses).map((x) => ('rule' in x ? x.rule : 'at' in x ? ses.items[x.at] : x.card))).toEqual(seen)
       if (card) { seen.push(card.rule); s = markStudied(s, today) } else { seen.push(ses.items[ses.idx]); s = advance(answer(s, i % 2 === 0, today, 'x')) }
     }
     expect(seen).toHaveLength(24)

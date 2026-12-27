@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import { CONCEPT, QUESTION } from '../data'
+import { CONCEPT } from '../data'
 import type { Visual } from '../data'
 import { useTrack } from '../lib/account'
-import { answerText } from '../lib/engine'
+import { answerText, askedThen } from '../lib/engine'
 import { HandbookLink, StepBack, useArrows } from './bits'
 import { VisualView } from './VisualView'
 import { useFresh, useReadFirst } from './fresh'
@@ -30,7 +30,7 @@ export const TeachCard = ({ id, button, onNext, onBack, place, missed }: Props) 
   const heading = useReadFirst()
   useArrows(onBack ?? undefined, onNext)
   const rule = CONCEPT.get(id)!
-  const q = missed && QUESTION.get(missed.q)
+  const q = missed && askedThen(missed.q, missed.given)
   const visual = q?.visual ?? rule.visual ?? rule.questions.find((x) => x.visual)?.visual
   return (
     <article className="teach">

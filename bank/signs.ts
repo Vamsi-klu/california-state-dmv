@@ -196,9 +196,9 @@ export const colors = group('colors', 'Sign colors and shapes', 'Know what a sig
   fact('green-sign', '8.19 14.19', 'Green signs give directions and distances.', 'laws/Signs', [
     mc('What do green signs with white letters tell you?', 'Directions and distances', 'Dangers on the road ahead', 'Where road work starts', road('guide')),
   ]),
-  fact('blue-sign', '9.18 19.3', 'Blue signs point to services such as gas, food and rest areas.', '', [
+  fact('blue-sign', '9.18 19.3', 'Blue signs point to services such as gas, food and rest areas.', 'laws/Signs', [
     mc('You need gas. What color sign do you look for?', 'Blue', 'Green', 'White'),
-  ], { extra: true }),
+  ]),
   fact('hospital', '12.21 19.32', 'A white H on blue means a hospital is near.', '', [
     mc('What does this sign mean?', 'A hospital is near', 'A highway entrance is near', 'A helicopter landing area is near', road('hospital')),
   ], { extra: true }),
